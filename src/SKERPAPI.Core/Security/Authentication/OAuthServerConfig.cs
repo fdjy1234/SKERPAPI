@@ -14,7 +14,7 @@ namespace SKERPAPI.Core.Security.Authentication
     /// <summary>
     /// OAuth2 本地 Token 發行伺服器配置。
     /// 在 SKERPAPI 內建簡易的 OAuth2 Token 端點 (/api/token)，
-    /// 支援 client_credentials 與 password grant type。
+    /// 支援 client_credentials grant type（password grant 預設停用）。
     /// </summary>
     /// <remarks>
     /// 此為過渡階段方案。未來可切換至外部 IdP (Azure AD, Keycloak, etc.)。
@@ -89,28 +89,34 @@ namespace SKERPAPI.Core.Security.Authentication
                 context.TryGetFormCredentials(out clientId, out clientSecret);
             }
 
-            if (!string.IsNullOrEmpty(clientId) && !string.IsNullOrEmpty(clientSecret))
+            if (IsValidClient(clientId, clientSecret, ApiKeyAuthMiddleware.ValidateApiKey))
             {
-                // 使用 ApiKey 驗證邏輯驗證 client_secret
-                var result = ApiKeyAuthMiddleware.ValidateApiKey(clientSecret);
-                if (result.IsValid)
-                {
-                    context.Validated(clientId);
-                    Log.Debug("OAuth: Client {ClientId} validated", clientId);
-                    return Task.CompletedTask;
-                }
-            }
-
-            // 允許 password grant 不帶 client credentials
-            if (string.IsNullOrEmpty(clientId))
-            {
-                context.Validated();
+                context.Validated(clientId);
+                Log.Debug("OAuth: Client {ClientId} validated", clientId);
                 return Task.CompletedTask;
             }
 
-            Log.Warning("OAuth: Client validation failed for {ClientId}", clientId);
+            // Gap O-6：不再允許匿名（無 client_id）用戶端取得 Token
+            Log.Warning("OAuth: Client validation failed for {ClientId}", clientId ?? "(anonymous)");
+            context.SetError("invalid_client", "Client authentication failed.");
             context.Rejected();
             return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// 驗證 client_id / client_secret 是否有效且相互對應。
+        /// client_secret 必須為該 client_id 在 Security:ApiKeys 中設定的金鑰，
+        /// 不可使用其他用戶端的金鑰冒用身分。
+        /// </summary>
+        internal static bool IsValidClient(string clientId, string clientSecret, Func<string, ApiKeyValidationResult> validateSecret)
+        {
+            if (string.IsNullOrEmpty(clientId) || string.IsNullOrEmpty(clientSecret))
+                return false;
+
+            var result = validateSecret(clientSecret);
+            return result != null
+                   && result.IsValid
+                   && string.Equals(result.ClientId, clientId, StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -138,10 +144,19 @@ namespace SKERPAPI.Core.Security.Authentication
         /// <summary>
         /// 處理 password (Resource Owner Password Credentials) grant type
         /// </summary>
+        /// <remarks>
+        /// Fix-3 / Gap O-1：尚未對接企業帳號系統（AD / LDAP / DB）前，預設拒絕此 grant type。
+        /// 之後若實作 <see cref="ValidateUserCredentials"/> 並設定
+        /// Security:OAuthPasswordGrantEnabled=true 才會啟用。
+        /// </remarks>
         public override Task GrantResourceOwnerCredentials(OAuthGrantResourceOwnerCredentialsContext context)
         {
-            // TODO: 連接企業 RBAC 資料庫驗證 username/password
-            // 目前階段使用簡易驗證，正式環境必須替換
+            if (!IsPasswordGrantEnabled() || !ValidateUserCredentials(context.UserName, context.Password))
+            {
+                Log.Warning("OAuth: Password grant rejected for user {UserName}", context.UserName);
+                context.SetError("unsupported_grant_type", "Password grant is not enabled.");
+                return Task.CompletedTask;
+            }
 
             var identity = new ClaimsIdentity(context.Options.AuthenticationType);
             identity.AddClaim(new Claim(ClaimTypes.Name, context.UserName));
@@ -153,6 +168,23 @@ namespace SKERPAPI.Core.Security.Authentication
 
             Log.Information("OAuth: Token issued via password grant for user {UserName}", context.UserName);
             return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// 是否啟用 password grant（預設 false）
+        /// </summary>
+        internal static bool IsPasswordGrantEnabled()
+        {
+            var val = ConfigurationManager.AppSettings[SecurityConstants.AppSettingsOAuthPasswordGrantEnabledKey];
+            return bool.TryParse(val, out var enabled) && enabled;
+        }
+
+        /// <summary>
+        /// 使用者帳密驗證。尚未對接帳號系統，一律回傳 false（fail-closed）。
+        /// </summary>
+        protected virtual bool ValidateUserCredentials(string userName, string password)
+        {
+            return false;
         }
 
         /// <summary>

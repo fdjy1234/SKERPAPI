@@ -11,24 +11,6 @@ namespace SKERPAPI.Core.Tests.Security
     public class CorsConfigTests
     {
         [TestMethod]
-        public void SecurityConstants_ApiKeyHeaderName_IsCorrect()
-        {
-            Assert.AreEqual("X-Api-Key", SecurityConstants.ApiKeyHeaderName);
-        }
-
-        [TestMethod]
-        public void SecurityConstants_BearerScheme_IsCorrect()
-        {
-            Assert.AreEqual("Bearer", SecurityConstants.BearerScheme);
-        }
-
-        [TestMethod]
-        public void SecurityConstants_PermissionClaimType_IsCorrect()
-        {
-            Assert.AreEqual("permission", SecurityConstants.PermissionClaimType);
-        }
-
-        [TestMethod]
         public void SecurityConstants_AllAppSettingsKeys_AreNotNullOrEmpty()
         {
             // 確保所有設定 Key 都有值

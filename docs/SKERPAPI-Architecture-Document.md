@@ -1,6 +1,6 @@
 # SKERPAPI 系統架構設計文件
 
-> **版本**: 2.2.0 | **最後更新**: 2026-04-30 | **適用對象**: 系統架構師
+> **版本**: 2.3.0 | **最後更新**: 2026-12-13 | **適用對象**: 系統架構師
 
 ---
 
@@ -19,7 +19,6 @@ SKERPAPI 目標提供強固且容易橫向擴展（模組化）的 API 後台系
 | **統一治理** | 共用安全、日誌、標準化 ApiResponse 回應格式、全域例外處理 |
 | **可測試** | 每層可獨立測試，Service / Controller 解耦，支援極速 E2E 測試 |
 | **企業級安全** | 多策略認證 (mTLS / OAuth2 / API Key)、可插拔 RBAC 授權、CORS 雙層管理 |
-| **API 版本管理** | 採用 `Asp.Versioning.WebApi` 7.x，支援 URL Segment / Query String / Header 三種版本讀取策略 |
 | **API 版本管理** | 採用 `Asp.Versioning.WebApi` 7.x，支援 URL Segment / Query String / Header 三種版本讀取策略 |
 
 ### 1.3 約束條件
@@ -154,10 +153,6 @@ graph LR
 * **決策**: 採用 **`Asp.Versioning.WebApi` 7.1.0** 進行 URL Segment 版本管理（`/v{version:apiVersion}/`）。服務層維持 v1 介面，Controller 層做版本適配（Adapter 模式）。Breaking change（欄位重命名/刪除）才建立新版本，Non-breaking change 維持舊版本。
 * **關鍵設定**: `AddApiVersioning()` 必須在 `MapHttpAttributeRoutes()` 之前呼叫；需手動將 `ApiVersionRouteConstraint` 加入 `DefaultInlineConstraintResolver.ConstraintMap`。
 
-### ADR-003: API 版本管理策略 (Asp.Versioning.WebApi)
-* **決策**: 採用 **`Asp.Versioning.WebApi` 7.1.0** 進行 URL Segment 版本管理（`/v{version:apiVersion}/`）。服務層維持 v1 介面，Controller 層做版本適配（Adapter 模式）。Breaking change（欄位重命名/刪除）才建立新版本，Non-breaking change 維持舊版本。
-* **關鍵設定**: `AddApiVersioning()` 必須在 `MapHttpAttributeRoutes()` 之前呼叫；需手動將 `ApiVersionRouteConstraint` 加入 `DefaultInlineConstraintResolver.ConstraintMap`。
-
 ### ADR-003b: 模組引用策略 (ProjectReference vs Plugin DLL)
 * **決策**: 目前階段選用 **ProjectReference** 以獲得最佳開發與偵錯體驗。Host 專案中內建 `ModuleLoader` 掃描邏輯，未來可無痛漸進式轉為從特定目錄動態讀取 (`App_Data/Plugins/`) 的 Plugin 模式。
 
@@ -190,12 +185,6 @@ graph LR
   - `RbacApiBaseUrl` / `RbacApiTimeoutSeconds` 設定於 Web.config
   - 兩層透過 Autofac Named Registration (`rbacClient`) 串接
 
-### ADR-011: RBAC 服務客戶端（IRbacService + CachingDecorator）
-* **決策**: 採用 Decorator 模式實作 RBAC 服務呼叫。`RbacServiceClient` 負責對外部 RBAC API HTTP 呼叫；`CachingRbacService` 在其外部加入記憶體快取層，降低對 RBAC API 的頻繁呼叫。
-  - 快取 TTL 可透過 `RbacCacheTtlMinutes` 設定（預設 5 分鐘）
-  - `RbacApiBaseUrl` / `RbacApiTimeoutSeconds` 設定於 Web.config
-  - 兩層透過 Autofac Named Registration (`rbacClient`) 串接
-
 ### ADR-012: Layer 2 RBAC 身份識別優先順序（Fix-2）
 * **背景**: `RbacAuthorizeAttribute`（Layer 2）原本僅讀取 `X-Api-Key` Header，完全忽略 OWIN Layer 1 設定的 `ClaimsPrincipal`，導致 OAuth 2.0 Bearer Token 及 mTLS 用戶端在通過 Layer 1 認證後，仍被 Layer 2 以 401 拒絕。
 * **決策**: 修改 `RbacAuthorizeAttribute.OnActionExecutingAsync` 以 **ClaimsPrincipal 優先** 策略解析 `clientId`：
@@ -209,7 +198,7 @@ graph LR
 
 ### ADR-009: OAuth2 過渡策略
 * **決策**: 當前階段使用 `OAuthAuthorizationServerMiddleware` 自建 Token 端點 (`/api/token`)。
-  - 支援 `client_credentials` 和 `password` grant type
+  - 支援 `client_credentials` grant type；`password` grant 預設停用（見 ADR-013）
   - 未來遷移至外部 IdP 時，僅需移除 Server 配置，保留 Bearer Token 驗證
   - 切換空間保留在 `Startup.cs` 中，修改一行即可
 
@@ -218,6 +207,16 @@ graph LR
   - IIS 配置 "Accept" 或 "Require" Client Certificates
   - 可選設定受信任的 Issuer DN 白名單
   - 被動模式：未攜帶憑證不拒絕（除非設定 `Security:MtlsRequired=true`）
+
+### ADR-013: 認證層 Fail-Closed 預設值（Phase 1 安全修補）
+* **背景**: 2026-04-29 認證評估報告指出 A-1（未設定金鑰即全放行）、O-1（password grant 無驗證）、O-6（匿名 client）、A-5（非常數時間比對）等高風險項目。另發現 `client_credentials` 未檢查 `client_id` 與 `client_secret` 是否對應，可用 A 的金鑰取得 B 身分的 Token。
+* **決策**: 所有認證路徑採 **Fail-Closed**（設定缺漏時拒絕）：
+  1. `ApiKeyAuthMiddleware`：未設定金鑰時拒絕；僅在 `Security:AllowDevApiKey=true` 明確啟用時才接受 `dev-client`，且已設定金鑰時此旗標無效。
+  2. 金鑰比對改用 `FixedTimeEquals`（常數時間）。
+  3. OAuth `client_credentials`：`client_secret` 解析出的 clientId 必須等於請求的 `client_id`；缺少任一欄位回傳 `invalid_client`。
+  4. OAuth `password` grant：預設回傳 `unsupported_grant_type`，需同時覆寫 `ValidateUserCredentials` 且設定 `Security:OAuthPasswordGrantEnabled=true` 才啟用。
+* **可測試性**: `ValidateApiKey` 新增純函式多載（設定值以參數注入），`IsValidClient` 可注入驗證委派，皆不依賴 `ConfigurationManager`。
+* **影響**: 本機開發不再「不設定就能跑」，需設定 `Security:ApiKeys` 或 `Security:AllowDevApiKey=true`。
 
 ---
 
@@ -433,9 +432,11 @@ flowchart LR
 
 | 測試類型 | 框架 | 數量 | 目標 |
 |---|---|---|---|
-| **Unit Test** | MSTest + Moq | 76 | Service / Filter / Security / RBAC / Versioning 邏輯 |
+| **Unit Test** | MSTest + Moq | 98 | Service / Filter / Security / RBAC / Versioning 邏輯 |
 | **Integration Test** | MSTest | — | Controller + Service 介面行為 |
 | **E2E Test** | In-Memory Host | 21 | 完整 HTTP Pipeline 黑箱驗證（含 v1/v2 版本路由）|
+
+> 執行方式：`pwsh ./scripts/test.ps1`（逐專案執行，避免方案層級平行 testhost 卡住）。
 
 ---
 
@@ -446,5 +447,7 @@ flowchart LR
 - [x] Phase 1: 多專案架構與 C# 遷移、Swagger 分組、單元測試基礎建設
 - [x] Phase 2: 安全架構 — 多策略認證 (mTLS/OAuth2/API Key)、CORS 雙層管理、可插拔 RBAC
 - [x] Phase 3: API Versioning (Asp.Versioning.WebApi 7.x)、RBAC 服務客戶端 (IRbacService + CachingDecorator)
+- [x] Phase 3.1 (2026-12): 安全修補第一階段 — Fail-Closed 認證預設值（ADR-013）
+- [ ] Phase 3.2: 安全架構強化 — mTLS CN 正規化、撤銷模式可設定、認證失敗速率限制
 - [ ] Phase 4: Entity Framework / Dapper、Redis 快取層、切換至外部 IdP (Azure AD / Keycloak)
 - [ ] Phase 5: 籌備 .NET 6+ 遷移策略

@@ -28,6 +28,9 @@ namespace SKERPAPI.Core.Security
 
         // ── AppSettings Keys ──────────────────────────────────────
         public const string AppSettingsApiKeysKey = "Security:ApiKeys";
+        public const string AppSettingsLegacyApiKeyKey = "ApiKey";
+        public const string AppSettingsAllowDevApiKeyKey = "Security:AllowDevApiKey";
+        public const string AppSettingsOAuthPasswordGrantEnabledKey = "Security:OAuthPasswordGrantEnabled";
         public const string AppSettingsJwtIssuerKey = "Jwt:Issuer";
         public const string AppSettingsJwtAudienceKey = "Jwt:Audience";
         public const string AppSettingsJwtSecretKey = "Jwt:Secret";

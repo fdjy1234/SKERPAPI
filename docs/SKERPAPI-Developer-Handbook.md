@@ -1,6 +1,6 @@
 # SKERPAPI 開發手冊 (Developer Handbook)
 
-> **版本**: 2.2.0 | **最後更新**: 2026-04-30 | **適用對象**: 程式設計師
+> **版本**: 2.3.0 | **最後更新**: 2026-12-13 | **適用對象**: 程式設計師
 
 ---
 
@@ -67,6 +67,7 @@ SKERPAPI.sln
 │   ├── SKERPAPI.Core.Tests/
 │   │   └── Security/               ← 安全模組單元測試 ★ NEW
 │   │       ├── ApiKeyAuthMiddlewareTests.cs
+│   │       ├── OAuthServerConfigTests.cs
 │   │       ├── ClientCertificateAuthMiddlewareTests.cs
 │   │       ├── PermissionAuthorizeAttributeTests.cs
 │   │       ├── DbRbacAuthProviderTests.cs
@@ -74,6 +75,8 @@ SKERPAPI.sln
 │   ├── SKERPAPI.AOI.Tests/
 │   ├── SKERPAPI.CAR.Tests/
 │   └── SKERPAPI.E2E.Tests/
+├── scripts/
+│   └── test.ps1                     ← 建置 + 逐專案執行測試
 ├── docs/
 │   ├── work/                        ← 工作報告
 │   └── test/                        ← 測試報告
@@ -131,14 +134,16 @@ IIS 啟動
   <add key="owin:AutomaticAppStartup" value="true" />
 
   <!-- API Key 認證 -->
-  <add key="ApiKey" value="" />                     <!-- 單一金鑰（留空=跳過） -->
   <add key="Security:ApiKeys" value="" />           <!-- 多金鑰: clientId:key,clientId:key -->
+  <!-- <add key="ApiKey" value="" /> -->           <!-- 舊版單一金鑰（已棄用） -->
+  <add key="Security:AllowDevApiKey" value="false" /> <!-- ⚠️ 僅限本機開發，正式環境禁止 true -->
 
   <!-- OAuth2 / JWT -->
   <add key="Jwt:Issuer" value="SKERPAPI" />
   <add key="Jwt:Audience" value="SKERPAPI-Clients" />
   <add key="Jwt:Secret" value="" />
   <add key="Jwt:ExpiryMinutes" value="60" />
+  <add key="Security:OAuthPasswordGrantEnabled" value="false" /> <!-- 尚未對接帳號系統，維持 false -->
 
   <!-- mTLS -->
   <add key="Security:MtlsRequired" value="false" /> <!-- true=強制要求憑證 -->
@@ -156,6 +161,10 @@ IIS 啟動
 </appSettings>
 ```
 
+> [!WARNING]
+> **v2.3.0 行為變更（Fix-1）**：未設定任何 API Key 時，系統不再自動以 `dev-client` 放行。
+> 本機開發若需要舊行為，請在個人環境設定 `Security:AllowDevApiKey=true`，或直接設定 `Security:ApiKeys=dev:your-local-key`。
+
 ---
 
 ## 4. 認證 (Authentication)
@@ -164,7 +173,7 @@ IIS 啟動
 
 | 認證方式 | Header / 機制 | 適用場景 | 中介層 | 設定的 claim_id |
 |---|---|---|---|---|
-| **API Key** | `X-Api-Key: <key>` | 內部工具、開發環境 | `ApiKeyAuthMiddleware` | `client_id` = apiKey 字串 |
+| **API Key** | `X-Api-Key: <key>` | 內部工具、服務間整合 | `ApiKeyAuthMiddleware` | `client_id` = `Security:ApiKeys` 中對應的 clientId |
 | **OAuth2 Bearer** | `Authorization: Bearer <token>` | SPA、Mobile、第三方 | `OAuthBearerAuthenticationMiddleware` | `client_id` = clientId |
 | **mTLS** | TLS Client Certificate | M2M、工廠設備 | `ClientCertificateAuthMiddleware` | `client_id` = cert.Subject DN |
 
@@ -172,13 +181,15 @@ IIS 啟動
 
 ```bash
 # client_credentials grant
+# client_secret 必須是該 client_id 在 Security:ApiKeys 中的金鑰（不可借用其他 client 的金鑰）
 curl -X POST http://localhost/api/token \
-  -d "grant_type=client_credentials&client_id=myapp&client_secret=my-api-key"
-
-# password grant
-curl -X POST http://localhost/api/token \
-  -d "grant_type=password&username=admin&password=pass123"
+  -d "grant_type=client_credentials&client_id=client-aoi&client_secret=key123"
 ```
+
+> [!IMPORTANT]
+> `password` grant 預設停用，會回傳 `400 unsupported_grant_type`。待對接企業帳號系統（覆寫
+> `SkerpApiOAuthProvider.ValidateUserCredentials`）並設定 `Security:OAuthPasswordGrantEnabled=true` 後才可使用。
+> 未帶 `client_id` / `client_secret` 的請求一律回傳 `invalid_client`。
 
 回應：
 ```json
@@ -459,7 +470,7 @@ namespace SKERPAPI.AOI.Controllers.V1
 
 ---
 
-## 8. 統一回應格式
+## 9. 統一回應格式
 
 所有 API 統一依賴 `ApiBaseController` 回傳 `ApiResponse<T>`：
 
@@ -494,7 +505,7 @@ namespace SKERPAPI.AOI.Controllers.V1
 
 ---
 
-## 9. DI 依賴注入 (Autofac)
+## 10. DI 依賴注入 (Autofac)
 
 ### 自動註冊規則
 1. **Controller**: 自動發現並註冊
@@ -504,12 +515,12 @@ namespace SKERPAPI.AOI.Controllers.V1
 
 ---
 
-## 10. 安全機制彙整
+## 11. 安全機制彙整
 
 | 機制 | 元件 | 層級 | 說明 |
 |---|---|---|---|
-| 認證: API Key | `ApiKeyAuthMiddleware` | OWIN MW | 多金鑰支援，設定 ClaimsPrincipal(client_id) |
-| 認證: OAuth2 | `OAuthServerConfig` | OWIN MW | 自建 Token 端點，設定 ClaimsPrincipal(client_id) |
+| 認證: API Key | `ApiKeyAuthMiddleware` | OWIN MW | 多金鑰支援、常數時間比對、未設定金鑰預設拒絕，設定 ClaimsPrincipal(client_id) |
+| 認證: OAuth2 | `OAuthServerConfig` | OWIN MW | 自建 Token 端點（client_credentials；client_id 與 secret 綁定），設定 ClaimsPrincipal(client_id) |
 | 認證: mTLS | `ClientCertificateAuthMiddleware` | OWIN MW | Windows CA 驗證，設定 ClaimsPrincipal(client_id=SubjectDN) |
 | 認證閘門 | `AuthenticationRequiredMiddleware` | OWIN MW | 至少一種認證通過 |
 | CORS Layer 1 | `CorsConfig` | OWIN MW | 全域 preflight |
@@ -525,7 +536,7 @@ namespace SKERPAPI.AOI.Controllers.V1
 
 ---
 
-## 11. 模組與 Plugin 開發指南
+## 12. 模組與 Plugin 開發指南
 
 ### 11.1 靜態載入 (編譯時依賴)
 1. 建立 C# 類別庫 (SDK-style .NET 4.8)
@@ -540,7 +551,18 @@ namespace SKERPAPI.AOI.Controllers.V1
 
 ---
 
-## 12. 測試規範 (TDD)
+## 13. 測試規範 (TDD)
+
+### 執行測試
+
+```powershell
+pwsh ./scripts/test.ps1              # 建置 + 逐專案執行全部測試
+pwsh ./scripts/test.ps1 -NoRestore   # 套件已還原 / 離線環境
+```
+
+> [!NOTE]
+> 請勿直接使用 `dotnet test SKERPAPI.sln`：多個 net48 testhost 平行啟動時偶發卡住，腳本會逐專案執行並加上 `--blame-hang-timeout`。
+> MSTest 4 請使用 `[TestMethod]` + `[DataRow]`，`[DataTestMethod]` 已過時（MSTEST0044）。
 
 ### Red → Green → Refactor
 1. **Red**: 先寫測試（測試必定失敗）
@@ -574,7 +596,7 @@ public void HasPermission_AdminRole_HasAllPermissions()
 
 ---
 
-## 13. 日誌與監控
+## 14. 日誌與監控
 
 ### Serilog 結構化日誌
 ```csharp
