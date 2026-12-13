@@ -25,6 +25,7 @@ namespace SKERPAPI.Core.Security
         public const string PermissionClaimType = "permission";
         public const string ClientIdClaimType = "client_id";
         public const string CertificateThumbprintClaimType = "cert_thumbprint";
+        public const string CertificateSubjectClaimType = "cert_subject";
 
         // ── AppSettings Keys ──────────────────────────────────────
         public const string AppSettingsApiKeysKey = "Security:ApiKeys";
@@ -40,5 +41,8 @@ namespace SKERPAPI.Core.Security
         public const string AppSettingsCorsMaxAgeKey = "Cors:MaxAge";
         public const string AppSettingsMtlsRequiredKey = "Security:MtlsRequired";
         public const string AppSettingsMtlsTrustedIssuersKey = "Security:MtlsTrustedIssuers";
+        public const string AppSettingsMtlsRevocationModeKey = "Security:MtlsRevocationMode";
+        public const string AppSettingsAuthRateLimitMaxFailuresKey = "Security:AuthRateLimitMaxFailures";
+        public const string AppSettingsAuthRateLimitWindowSecondsKey = "Security:AuthRateLimitWindowSeconds";
     }
 }

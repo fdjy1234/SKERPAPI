@@ -1,6 +1,6 @@
 # SKERPAPI 系統架構設計文件
 
-> **版本**: 2.3.0 | **最後更新**: 2026-12-13 | **適用對象**: 系統架構師
+> **版本**: 2.4.0 | **最後更新**: 2026-12-13 | **適用對象**: 系統架構師
 
 ---
 
@@ -218,6 +218,14 @@ graph LR
 * **可測試性**: `ValidateApiKey` 新增純函式多載（設定值以參數注入），`IsValidClient` 可注入驗證委派，皆不依賴 `ConfigurationManager`。
 * **影響**: 本機開發不再「不設定就能跑」，需設定 `Security:ApiKeys` 或 `Security:AllowDevApiKey=true`。
 
+### ADR-014: mTLS 正規化與 OWIN 認證失敗速率限制（Phase 2 安全強化）
+* **背景**: 2026-04-29 認證評估報告指出 M-5（mTLS 直接將完整 Subject DN 當作 `client_id`，與 RBAC clientId 格式不一致）、M-4（`X509RevocationMode.Online` 在無外網工廠隔離環境會失敗），以及 A-4（OWIN 認證閘門缺少防暴力破解的速率限制）。
+* **決策**:
+  1. **mTLS CN 正規化（Fix-5 / M-5）**：`ClientCertificateAuthMiddleware` 解析憑證 `Subject` DN 的 `CN`（支援大小寫不敏感、CN 非首位及雙引號內含逗號），作為標準化 `client_id` 與 `ClaimTypes.Name`（若無 CN 則回退完整 Subject DN），同時保留完整 Subject DN 於 `cert_subject` Claim 以供稽核。
+  2. **可設定撤銷檢查模式（Fix-8 / M-4）**：新增 `Security:MtlsRevocationMode`（`Online` | `Offline` | `NoCheck`，預設 `Online`），支援工廠隔離網路以 `Offline` 驗證 CRL。
+  3. **OWIN 認證失敗速率限制（Fix-6 / A-4）**：新增執行緒安全的滑動視窗追蹤器 `AuthFailureRateLimiter` 整合至 `AuthenticationRequiredMiddleware`，針對未通過認證的來源 IP 累計失敗次數；達門檻（預設 60 秒內 20 次）回傳 HTTP `429 Too Many Requests` 與 `Retry-After` Header；認證成功即清除計數。設定為 `0` 可停用。
+* **可測試性**: `ExtractCommonName`、`ParseRevocationMode` 與 `ValidateCertificate(cert, revocationMode, trustedIssuers)` 皆為純函式；`AuthFailureRateLimiter` 支援注入虛擬時鐘 (`Func<DateTimeOffset>`)。
+
 ---
 
 ## 4. 安全架構
@@ -240,7 +248,7 @@ sequenceDiagram
 
     C->>IIS: HTTPS Request
     IIS->>CORS: CORS Preflight / Headers
-    CORS->>mTLS: Extract Client Cert → set ClaimsPrincipal(client_id=SubjectDN)
+    CORS->>mTLS: Extract Client Cert → set ClaimsPrincipal(client_id=CN or SubjectDN)
     mTLS->>OAuth: Validate Bearer → set ClaimsPrincipal(client_id=clientId)
     OAuth->>AK: Validate X-Api-Key → set ClaimsPrincipal(client_id=key)
     Note over mTLS,AK: Layer 1 被動式認證：三種方式至少一種設定 ClaimsPrincipal
@@ -267,7 +275,7 @@ sequenceDiagram
 ```mermaid
 graph TB
     subgraph "Layer 1: OWIN 認證（身份識別）"
-        mTLS_MW["ClientCertificateAuthMiddleware<br/>client_id = cert.Subject"]
+        mTLS_MW["ClientCertificateAuthMiddleware<br/>client_id = CN (fallback SubjectDN)"]
         OAuth_MW["OAuthBearerMiddleware<br/>client_id = token.clientId"]
         ApiKey_MW["ApiKeyAuthMiddleware<br/>client_id = apiKey"]
     end
@@ -432,7 +440,7 @@ flowchart LR
 
 | 測試類型 | 框架 | 數量 | 目標 |
 |---|---|---|---|
-| **Unit Test** | MSTest + Moq | 98 | Service / Filter / Security / RBAC / Versioning 邏輯 |
+| **Unit Test** | MSTest + Moq | 120 | Service / Filter / Security / RBAC / Versioning 邏輯 |
 | **Integration Test** | MSTest | — | Controller + Service 介面行為 |
 | **E2E Test** | In-Memory Host | 21 | 完整 HTTP Pipeline 黑箱驗證（含 v1/v2 版本路由）|
 
@@ -448,6 +456,6 @@ flowchart LR
 - [x] Phase 2: 安全架構 — 多策略認證 (mTLS/OAuth2/API Key)、CORS 雙層管理、可插拔 RBAC
 - [x] Phase 3: API Versioning (Asp.Versioning.WebApi 7.x)、RBAC 服務客戶端 (IRbacService + CachingDecorator)
 - [x] Phase 3.1 (2026-12): 安全修補第一階段 — Fail-Closed 認證預設值（ADR-013）
-- [ ] Phase 3.2: 安全架構強化 — mTLS CN 正規化、撤銷模式可設定、認證失敗速率限制
+- [x] Phase 3.2 (2026-12): 安全架構強化 — mTLS CN 正規化、撤銷模式可設定、認證失敗速率限制（ADR-014）
 - [ ] Phase 4: Entity Framework / Dapper、Redis 快取層、切換至外部 IdP (Azure AD / Keycloak)
 - [ ] Phase 5: 籌備 .NET 6+ 遷移策略

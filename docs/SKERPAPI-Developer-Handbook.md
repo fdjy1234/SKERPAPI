@@ -1,6 +1,6 @@
 # SKERPAPI 開發手冊 (Developer Handbook)
 
-> **版本**: 2.3.0 | **最後更新**: 2026-12-13 | **適用對象**: 程式設計師
+> **版本**: 2.4.0 | **最後更新**: 2026-12-13 | **適用對象**: 程式設計師
 
 ---
 
@@ -43,6 +43,7 @@ SKERPAPI.sln
 │   │       ├── SecurityConstants.cs
 │   │       ├── Authentication/     ← OWIN 認證中介層
 │   │       │   ├── ApiKeyAuthMiddleware.cs
+│   │       │   ├── AuthFailureRateLimiter.cs
 │   │       │   ├── ClientCertificateAuthMiddleware.cs
 │   │       │   ├── OAuthServerConfig.cs
 │   │       │   └── AuthenticationRequiredMiddleware.cs
@@ -67,6 +68,7 @@ SKERPAPI.sln
 │   ├── SKERPAPI.Core.Tests/
 │   │   └── Security/               ← 安全模組單元測試 ★ NEW
 │   │       ├── ApiKeyAuthMiddlewareTests.cs
+│   │       ├── AuthFailureRateLimiterTests.cs
 │   │       ├── OAuthServerConfigTests.cs
 │   │       ├── ClientCertificateAuthMiddlewareTests.cs
 │   │       ├── PermissionAuthorizeAttributeTests.cs
@@ -148,6 +150,11 @@ IIS 啟動
   <!-- mTLS -->
   <add key="Security:MtlsRequired" value="false" /> <!-- true=強制要求憑證 -->
   <add key="Security:MtlsTrustedIssuers" value="" /> <!-- 留空=信任 Windows CA Store 所有 -->
+  <add key="Security:MtlsRevocationMode" value="Online" /> <!-- Online | Offline | NoCheck -->
+
+  <!-- 認證失敗速率限制（防暴力破解） -->
+  <add key="Security:AuthRateLimitMaxFailures" value="20" /> <!-- 0=停用 -->
+  <add key="Security:AuthRateLimitWindowSeconds" value="60" />
 
   <!-- CORS -->
   <add key="Cors:AllowedOrigins" value="" />         <!-- 逗號分隔，留空=允許所有 -->
@@ -175,7 +182,7 @@ IIS 啟動
 |---|---|---|---|---|
 | **API Key** | `X-Api-Key: <key>` | 內部工具、服務間整合 | `ApiKeyAuthMiddleware` | `client_id` = `Security:ApiKeys` 中對應的 clientId |
 | **OAuth2 Bearer** | `Authorization: Bearer <token>` | SPA、Mobile、第三方 | `OAuthBearerAuthenticationMiddleware` | `client_id` = clientId |
-| **mTLS** | TLS Client Certificate | M2M、工廠設備 | `ClientCertificateAuthMiddleware` | `client_id` = cert.Subject DN |
+| **mTLS** | TLS Client Certificate | M2M、工廠設備 | `ClientCertificateAuthMiddleware` | `client_id` = CN（無 CN 時回退 Subject DN），另附 `cert_subject` |
 
 ### 4.2 取得 OAuth2 Token
 
@@ -521,8 +528,8 @@ namespace SKERPAPI.AOI.Controllers.V1
 |---|---|---|---|
 | 認證: API Key | `ApiKeyAuthMiddleware` | OWIN MW | 多金鑰支援、常數時間比對、未設定金鑰預設拒絕，設定 ClaimsPrincipal(client_id) |
 | 認證: OAuth2 | `OAuthServerConfig` | OWIN MW | 自建 Token 端點（client_credentials；client_id 與 secret 綁定），設定 ClaimsPrincipal(client_id) |
-| 認證: mTLS | `ClientCertificateAuthMiddleware` | OWIN MW | Windows CA 驗證，設定 ClaimsPrincipal(client_id=SubjectDN) |
-| 認證閘門 | `AuthenticationRequiredMiddleware` | OWIN MW | 至少一種認證通過 |
+| 認證: mTLS | `ClientCertificateAuthMiddleware` | OWIN MW | Windows CA 驗證、支援 `MtlsRevocationMode`、提取 CN 為 `client_id`（無 CN 回退 SubjectDN），另附 `cert_subject` |
+| 認證閘門 | `AuthenticationRequiredMiddleware` | OWIN MW | 至少一種認證通過，整合 `AuthFailureRateLimiter`（失敗過多回傳 429 + Retry-After） |
 | CORS Layer 1 | `CorsConfig` | OWIN MW | 全域 preflight |
 | CORS Layer 2 | `[EnableCors]` | Web API | Controller/Action 精細控制 |
 | **Layer 2 授權** | **`RbacAuthorizeAttribute`** | **Web API Filter** | **優先讀 ClaimsPrincipal，回退 X-Api-Key Header，呼叫外部 RBAC API** |

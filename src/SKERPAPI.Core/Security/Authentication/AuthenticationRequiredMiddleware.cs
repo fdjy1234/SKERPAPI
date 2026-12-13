@@ -22,7 +22,18 @@ namespace SKERPAPI.Core.Security.Authentication
             "/api/health"        // 健康檢查
         };
 
-        public AuthenticationRequiredMiddleware(OwinMiddleware next) : base(next) { }
+        private readonly AuthFailureRateLimiter _rateLimiter;
+
+        public AuthenticationRequiredMiddleware(OwinMiddleware next)
+            : this(next, AuthFailureRateLimiter.FromAppSettings())
+        {
+        }
+
+        internal AuthenticationRequiredMiddleware(OwinMiddleware next, AuthFailureRateLimiter rateLimiter)
+            : base(next)
+        {
+            _rateLimiter = rateLimiter ?? AuthFailureRateLimiter.FromAppSettings();
+        }
 
         public override async Task Invoke(IOwinContext context)
         {
@@ -44,11 +55,29 @@ namespace SKERPAPI.Core.Security.Authentication
                 }
             }
 
+            var clientIp = string.IsNullOrWhiteSpace(context.Request.RemoteIpAddress)
+                ? "unknown"
+                : context.Request.RemoteIpAddress;
+
+            if (_rateLimiter.IsBlocked(clientIp, out var retryAfter))
+            {
+                Log.Warning("AuthRequired: Rate limit exceeded for {Path} from {IP}. RetryAfter={RetryAfter}s",
+                    path, clientIp, retryAfter);
+
+                context.Response.StatusCode = 429;
+                context.Response.ContentType = "application/json";
+                context.Response.Headers.Set("Retry-After", retryAfter.ToString());
+                await context.Response.WriteAsync(
+                    "{\"success\":false,\"errorMessage\":\"Too many failed authentication attempts. Please retry later.\"}");
+                return;
+            }
+
             // 檢查是否已認證
             if (context.Authentication?.User?.Identity?.IsAuthenticated != true)
             {
+                _rateLimiter.RecordFailure(clientIp);
                 Log.Warning("AuthRequired: Unauthenticated request to {Path} from {IP}",
-                    path, context.Request.RemoteIpAddress);
+                    path, clientIp);
 
                 context.Response.StatusCode = 401;
                 context.Response.ContentType = "application/json";
@@ -57,6 +86,7 @@ namespace SKERPAPI.Core.Security.Authentication
                 return;
             }
 
+            _rateLimiter.Reset(clientIp);
             await Next.Invoke(context);
         }
     }
