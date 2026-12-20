@@ -108,6 +108,22 @@ namespace SKERPAPI.E2E.Tests
             Assert.AreEqual(429, (await Send("GET", "/webapi/aoi/v1/aoi01/status", null, ClientIp)).StatusCode);
         }
 
+        [TestMethod]
+        public async Task ApiSuccessBetweenFailures_DoesNotResetFailureCount()
+        {
+            await FailTokenRequests(MaxFailures - 1);
+            Assert.AreEqual(200, (await SendApi(ValidSecret)).StatusCode);
+            Assert.AreEqual(401, (await SendApi("wrong")).StatusCode);
+
+            Assert.AreEqual(429, (await SendApi("wrong")).StatusCode);
+            Assert.AreEqual(429, (await RequestToken("wrong")).StatusCode);
+        }
+
+        private Task<IOwinResponse> SendApi(string apiKey)
+        {
+            return Send("GET", "/webapi/aoi/v1/aoi01/status", null, ClientIp, apiKey);
+        }
+
         private async Task FailTokenRequests(int count)
         {
             for (var i = 0; i < count; i++)
@@ -122,7 +138,7 @@ namespace SKERPAPI.E2E.Tests
                 "grant_type=client_credentials&client_id=client-a&client_secret=" + secret, clientIp);
         }
 
-        private async Task<IOwinResponse> Send(string method, string path, string form, string clientIp)
+        private async Task<IOwinResponse> Send(string method, string path, string form, string clientIp, string apiKey = null)
         {
             var context = new OwinContext();
             context.Set<Action<Action<object>, object>>("server.OnSendingHeaders", (callback, state) => { });
@@ -132,6 +148,8 @@ namespace SKERPAPI.E2E.Tests
             context.Request.PathBase = PathString.Empty;
             context.Request.Path = new PathString(path);
             context.Request.RemoteIpAddress = clientIp;
+            if (apiKey != null)
+                context.Request.Headers.Set("X-Api-Key", apiKey);
             if (form != null)
             {
                 context.Request.ContentType = "application/x-www-form-urlencoded";

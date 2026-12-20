@@ -533,7 +533,7 @@ namespace SKERPAPI.AOI.Controllers.V1
 | 認證: OAuth2 | `OAuthServerConfig` | OWIN MW | 自建 Token 端點（client_credentials；client_id 與 secret 綁定），設定 ClaimsPrincipal(client_id) |
 | 認證: mTLS | `ClientCertificateAuthMiddleware` | OWIN MW | Windows CA 驗證、支援 `MtlsRevocationMode`、提取 CN 為 `client_id`（無 CN 回退 SubjectDN），另附 `cert_subject` |
 | 認證閘門 | `AuthenticationRequiredMiddleware` | OWIN MW | 至少一種認證通過，整合 `AuthFailureRateLimiter`（失敗過多回傳 429 + Retry-After） |
-| Token 端點限流 | `TokenEndpointRateLimitMiddleware` | OWIN MW | `/api/token` 失敗過多回傳 429，與認證閘門共用同一 IP 計數；取得 Token 成功不會清除計數 |
+| Token 端點限流 | `TokenEndpointRateLimitMiddleware` | OWIN MW | `/api/token` 失敗過多回傳 429，與認證閘門共用同一 IP 計數；認證或取得 Token 成功都不會清除計數，紀錄到期後自動失效 |
 | CORS Layer 1 | `CorsConfig` | OWIN MW | 全域 preflight |
 | CORS Layer 2 | `[EnableCors]` | Web API | Controller/Action 精細控制 |
 | **Layer 2 授權** | **`RbacAuthorizeAttribute`** | **Web API Filter** | **優先讀 ClaimsPrincipal，回退 X-Api-Key Header，呼叫外部 RBAC API** |
