@@ -10,7 +10,7 @@ namespace SKERPAPI.Host
     /// <summary>
     /// 內建模組初始化執行器。
     /// 掃描所有已載入的 SKERPAPI.* Assembly，
-    /// 尋找並執行 IModuleInitializer 實作。
+    /// 尋找並執行 IModuleInitializer 實作（不含外部 Plugin）。
     /// </summary>
     public static class ModuleInitializerRunner
     {
@@ -19,6 +19,7 @@ namespace SKERPAPI.Host
             var baseType = typeof(IModuleInitializer);
             var assemblies = AppDomain.CurrentDomain.GetAssemblies()
                 .Where(a => a.GetName().Name.StartsWith("SKERPAPI."))
+                .Except(PluginLoader.GetLoadedPluginAssemblies()) // Plugin 已由 PluginLoader.InitializePlugins 初始化
                 .ToList();
 
             var loadedModules = new System.Collections.Generic.List<string>();

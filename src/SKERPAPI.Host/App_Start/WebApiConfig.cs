@@ -46,16 +46,20 @@ namespace SKERPAPI.Host
             constraintResolver.ConstraintMap.Add("apiVersion", typeof(ApiVersionRouteConstraint));
             config.MapHttpAttributeRoutes(constraintResolver);
 
-            // 4. 配置 Autofac DI 容器
+            // 5. 從 App_Data/Plugins 載入外部 Plugin DLL
+            //    「必須在 AutofacConfig.Register 之前」，Plugin 的 Controller / Service 才會註冊進容器
+            PluginLoader.LoadPlugins();
+
+            // 6. 配置 Autofac DI 容器
             AutofacConfig.Register(config);
 
-            // 5. 從 App_Data/Plugins 載入外部 Plugin
-            PluginLoader.LoadPlugins(config);
+            // 7. 初始化外部 Plugin 模組（需在 DependencyResolver 設定之後）
+            PluginLoader.InitializePlugins(config);
 
-            // 6. 自動載入內建模組 (AOI, CAR, ...)
+            // 8. 自動載入內建模組 (AOI, CAR, ...)
             ModuleInitializerRunner.RunAll(config);
 
-            // 7. 預設路由（備援）
+            // 9. 預設路由（備援）
             config.Routes.MapHttpRoute(
                 name: "DefaultApi",
                 routeTemplate: "api/{controller}/{id}",

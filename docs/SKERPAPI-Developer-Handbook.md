@@ -122,8 +122,9 @@ IIS 啟動
               │     ├── RegisterCoreFilters()
               │     ├── CorsConfig.EnableWebApiCors()      ← CORS Layer 2
               │     ├── MapHttpAttributeRoutes()
+              │     ├── PluginLoader.LoadPlugins()         ← 載入 DLL（必須早於 Autofac）
               │     ├── AutofacConfig.Register()
-              │     ├── PluginLoader.LoadPlugins()
+              │     ├── PluginLoader.InitializePlugins()   ← 執行 IModuleInitializer
               │     └── ModuleInitializerRunner.RunAll()
               └── 路由解析 → Controller → Action
 ```
@@ -555,6 +556,8 @@ namespace SKERPAPI.AOI.Controllers.V1
 1. 編譯 Plugin 為 DLL (`SKERPAPI.MyPlugin.dll`)
 2. 放置於 `App_Data/Plugins/` 目錄
 3. Host 重啟時自動掃描載入
+
+Plugin 的 Controller 與名稱以 `Service` 結尾的類別會自動註冊進 Autofac，可直接使用建構子注入；`IModuleInitializer.Initialize` 執行時 `config.DependencyResolver` 已就緒。
 
 ---
 

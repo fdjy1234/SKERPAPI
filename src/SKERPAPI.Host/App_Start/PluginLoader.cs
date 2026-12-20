@@ -38,9 +38,10 @@ namespace SKERPAPI.Host
         }
 
         /// <summary>
-        /// 從 App_Data/Plugins/ 載入所有外部 Plugin DLL
+        /// 從 App_Data/Plugins/ 載入所有外部 Plugin DLL。
+        /// 必須在 DI 容器建立之前呼叫，Plugin 的 Controller / Service 才能被註冊。
         /// </summary>
-        public static void LoadPlugins(HttpConfiguration config)
+        public static void LoadPlugins()
         {
             var pluginDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "App_Data", "Plugins");
 
@@ -55,13 +56,25 @@ namespace SKERPAPI.Host
 
             foreach (var dllPath in dllFiles)
             {
-                LoadSinglePlugin(dllPath, config);
+                LoadSinglePlugin(dllPath);
             }
 
             Log.Information("PluginLoader: {Count} plugins loaded successfully.", _loadedPlugins.Count);
         }
 
-        private static void LoadSinglePlugin(string dllPath, HttpConfiguration config)
+        /// <summary>
+        /// 執行已載入 Plugin 的 IModuleInitializer。
+        /// 必須在 DI 容器建立之後呼叫，Plugin 初始化時才能使用 DependencyResolver。
+        /// </summary>
+        public static void InitializePlugins(HttpConfiguration config)
+        {
+            foreach (var assembly in GetLoadedPluginAssemblies())
+            {
+                InitializeSinglePlugin(assembly, config);
+            }
+        }
+
+        private static void LoadSinglePlugin(string dllPath)
         {
             var fileName = Path.GetFileName(dllPath);
 
@@ -82,37 +95,12 @@ namespace SKERPAPI.Host
                 // 載入 Assembly
                 var assembly = Assembly.LoadFrom(dllPath);
 
+                // 先確認所有型別可載入（缺少相依 DLL 會在此拋出），再納入 DI 註冊清單
+                assembly.GetTypes();
+
                 lock (_lock)
                 {
                     _loadedPlugins.Add(assembly);
-                }
-
-                // 尋找並執行 IModuleInitializer
-                var initializerTypes = assembly.GetTypes()
-                    .Where(t => typeof(IModuleInitializer).IsAssignableFrom(t)
-                             && !t.IsInterface
-                             && !t.IsAbstract)
-                    .ToList();
-
-                foreach (var initType in initializerTypes)
-                {
-                    try
-                    {
-                        var initializer = (IModuleInitializer)Activator.CreateInstance(initType);
-                        initializer.Initialize(config);
-                        Log.Information("PluginLoader: Plugin module loaded: {ModuleName} v{Version} from {File}",
-                            initializer.ModuleName, initializer.ModuleVersion, fileName);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.Error(ex, "PluginLoader: Failed to initialize module {Type} from {File}",
-                            initType.FullName, fileName);
-                    }
-                }
-
-                if (initializerTypes.Count == 0)
-                {
-                    Log.Information("PluginLoader: Loaded assembly {File} (no IModuleInitializer found)", fileName);
                 }
             }
             catch (ReflectionTypeLoadException ex)
@@ -123,6 +111,38 @@ namespace SKERPAPI.Host
             catch (Exception ex)
             {
                 Log.Error(ex, "PluginLoader: Failed to load plugin {File}", fileName);
+            }
+        }
+
+        private static void InitializeSinglePlugin(Assembly assembly, HttpConfiguration config)
+        {
+            var assemblyName = assembly.GetName().Name;
+
+            var initializerTypes = assembly.GetTypes()
+                .Where(t => typeof(IModuleInitializer).IsAssignableFrom(t)
+                         && !t.IsInterface
+                         && !t.IsAbstract)
+                .ToList();
+
+            foreach (var initType in initializerTypes)
+            {
+                try
+                {
+                    var initializer = (IModuleInitializer)Activator.CreateInstance(initType);
+                    initializer.Initialize(config);
+                    Log.Information("PluginLoader: Plugin module loaded: {ModuleName} v{Version} from {Assembly}",
+                        initializer.ModuleName, initializer.ModuleVersion, assemblyName);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "PluginLoader: Failed to initialize module {Type} from {Assembly}",
+                        initType.FullName, assemblyName);
+                }
+            }
+
+            if (initializerTypes.Count == 0)
+            {
+                Log.Information("PluginLoader: Loaded assembly {Assembly} (no IModuleInitializer found)", assemblyName);
             }
         }
     }

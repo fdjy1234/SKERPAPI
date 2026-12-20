@@ -22,8 +22,11 @@ namespace SKERPAPI.Host
             var builder = new ContainerBuilder();
 
             // 1. 掃描所有 SKERPAPI.* Assembly，自動註冊 Controller
+            //    Plugin 已先載入 AppDomain，於步驟 3 單獨註冊，此處排除以免重複
+            var pluginAssemblies = PluginLoader.GetLoadedPluginAssemblies();
             var assemblies = AppDomain.CurrentDomain.GetAssemblies()
                 .Where(a => a.GetName().Name.StartsWith("SKERPAPI."))
+                .Except(pluginAssemblies)
                 .ToArray();
 
             builder.RegisterApiControllers(assemblies);
@@ -38,7 +41,6 @@ namespace SKERPAPI.Host
             }
 
             // 3. 註冊 Plugin 中的額外 Assembly (如果有)
-            var pluginAssemblies = PluginLoader.GetLoadedPluginAssemblies();
             if (pluginAssemblies.Length > 0)
             {
                 builder.RegisterApiControllers(pluginAssemblies);
