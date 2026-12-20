@@ -17,7 +17,7 @@ namespace SKERPAPI.Host
     /// 管線執行順序（由外到內）：
     ///   1. CORS Middleware (處理 preflight OPTIONS)
     ///   2. ClientCertificate Middleware (mTLS，被動式)
-    ///   3. OAuth2 Authorization Server (自建 Token 端點 /api/token)
+    ///   3. OAuth2 Authorization Server (自建 Token 端點 /api/token，前置失敗次數限制)
     ///   4. OAuth Bearer Token Validation (驗證 Bearer Token)
     ///   5. API Key Middleware (被動式)
     ///   6. Authentication Required Middleware (閘門：至少一種認證必須通過)
@@ -32,20 +32,8 @@ namespace SKERPAPI.Host
 
             Log.Information("SKERPAPI OWIN Startup initializing...");
 
-            // 1. CORS Middleware (Layer 1 - OWIN 全域 preflight)
-            CorsConfig.ConfigureOwinCors(app);
-
-            // 2. mTLS Client Certificate Authentication (被動式)
-            app.Use<ClientCertificateAuthMiddleware>();
-
-            // 3. OAuth2 Authorization Server (自建 Token 端點)
-            OAuthServerConfig.ConfigureOAuthServer(app);
-
-            // 4. API Key Authentication (被動式)
-            app.Use<ApiKeyAuthMiddleware>();
-
-            // 5. Authentication Required (閘門)
-            app.Use<AuthenticationRequiredMiddleware>();
+            // 1-5. CORS 與認證管線
+            ConfigureAuth(app);
 
             // 6. Web API Pipeline
             var config = new HttpConfiguration();
@@ -53,6 +41,30 @@ namespace SKERPAPI.Host
             app.UseWebApi(config);
 
             Log.Information("SKERPAPI OWIN Startup completed. Pipeline: CORS → mTLS → OAuth → ApiKey → AuthRequired → WebAPI");
+        }
+
+        /// <summary>
+        /// 註冊 CORS 與所有認證中介層（Web API 之前的管線）。
+        /// </summary>
+        public static void ConfigureAuth(IAppBuilder app)
+        {
+            // 1. CORS Middleware (Layer 1 - OWIN 全域 preflight)
+            CorsConfig.ConfigureOwinCors(app);
+
+            // 2. mTLS Client Certificate Authentication (被動式)
+            app.Use<ClientCertificateAuthMiddleware>();
+
+            // 3. OAuth2 Authorization Server (自建 Token 端點)
+            //    失敗次數限制必須在 OAuth Server 之前，並與認證閘門共用計數
+            var rateLimiter = AuthFailureRateLimiter.FromAppSettings();
+            app.Use<TokenEndpointRateLimitMiddleware>(rateLimiter);
+            OAuthServerConfig.ConfigureOAuthServer(app);
+
+            // 4. API Key Authentication (被動式)
+            app.Use<ApiKeyAuthMiddleware>();
+
+            // 5. Authentication Required (閘門)
+            app.Use<AuthenticationRequiredMiddleware>(rateLimiter);
         }
     }
 }
