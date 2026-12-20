@@ -223,7 +223,7 @@ graph LR
 * **決策**:
   1. **mTLS CN 正規化（Fix-5 / M-5）**：`ClientCertificateAuthMiddleware` 解析憑證 `Subject` DN 的 `CN`（支援大小寫不敏感、CN 非首位及雙引號內含逗號），作為標準化 `client_id` 與 `ClaimTypes.Name`（若無 CN 則回退完整 Subject DN），同時保留完整 Subject DN 於 `cert_subject` Claim 以供稽核。
   2. **可設定撤銷檢查模式（Fix-8 / M-4）**：新增 `Security:MtlsRevocationMode`（`Online` | `Offline` | `NoCheck`，預設 `Online`），支援工廠隔離網路以 `Offline` 驗證 CRL。
-  3. **OWIN 認證失敗速率限制（Fix-6 / A-4）**：新增執行緒安全的滑動視窗追蹤器 `AuthFailureRateLimiter` 整合至 `AuthenticationRequiredMiddleware`，針對未通過認證的來源 IP 累計失敗次數；達門檻（預設 60 秒內 20 次）回傳 HTTP `429 Too Many Requests` 與 `Retry-After` Header；認證成功即清除計數。設定為 `0` 可停用。
+  3. **OWIN 認證失敗速率限制（Fix-6 / A-4）**：新增執行緒安全的滑動視窗追蹤器 `AuthFailureRateLimiter` 整合至 `AuthenticationRequiredMiddleware`，針對未通過認證的來源 IP 累計失敗次數；達門檻（預設 60 秒內 20 次）回傳 HTTP `429 Too Many Requests` 與 `Retry-After` Header；認證成功**不會**清除計數（2026-12-20 修正，避免以有效憑證重置計數），失敗紀錄於視窗到期後自動失效。設定為 `0` 可停用。
   4. **Token 端點限流（2026-12-20 補強）**：`/api/token` 由 OAuth Server 直接回應，不經過認證閘門，故新增 `TokenEndpointRateLimitMiddleware` 置於 OAuth Server 之前，與閘門共用同一個 `AuthFailureRateLimiter`。
 * **可測試性**: `ExtractCommonName`、`ParseRevocationMode` 與 `ValidateCertificate(cert, revocationMode, trustedIssuers)` 皆為純函式；`AuthFailureRateLimiter` 支援注入虛擬時鐘 (`Func<DateTimeOffset>`)。
 

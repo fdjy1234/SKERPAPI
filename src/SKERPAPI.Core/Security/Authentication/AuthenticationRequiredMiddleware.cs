@@ -73,7 +73,8 @@ namespace SKERPAPI.Core.Security.Authentication
                 return;
             }
 
-            _rateLimiter.Reset(clientIp);
+            // 認證成功不清除失敗計數，避免持有一組有效憑證者藉此重置計數、繼續猜測其他憑證；
+            // 失敗紀錄於視窗到期後自動失效
             await Next.Invoke(context);
         }
     }

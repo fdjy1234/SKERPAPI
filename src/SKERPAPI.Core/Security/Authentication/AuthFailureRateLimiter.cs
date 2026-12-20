@@ -97,7 +97,8 @@ namespace SKERPAPI.Core.Security.Authentication
         }
 
         /// <summary>
-        /// 認證成功後清除該來源的失敗計數。
+        /// 手動解除該來源的封鎖並清除失敗計數。
+        /// 請勿在認證成功時呼叫，否則持有有效憑證者可藉此無限次猜測其他憑證。
         /// </summary>
         public void Reset(string key)
         {
