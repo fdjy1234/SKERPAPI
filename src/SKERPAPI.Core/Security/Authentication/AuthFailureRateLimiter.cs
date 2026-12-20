@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Configuration;
+using System.Threading;
 
 namespace SKERPAPI.Core.Security.Authentication
 {
@@ -14,13 +15,18 @@ namespace SKERPAPI.Core.Security.Authentication
         public const int DefaultMaxFailures = 20;
         public const int DefaultWindowSeconds = 60;
 
-        private readonly ConcurrentDictionary<string, List<DateTimeOffset>> _failures
-            = new ConcurrentDictionary<string, List<DateTimeOffset>>(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, FailureEntry> _failures
+            = new ConcurrentDictionary<string, FailureEntry>(StringComparer.OrdinalIgnoreCase);
+
+        private long _nextSweepUtcTicks;
 
         private readonly Func<DateTimeOffset> _utcNow;
 
         public int MaxFailures { get; }
         public TimeSpan Window { get; }
+
+        /// <summary>目前追蹤中的來源鍵數量（供監控與測試）。</summary>
+        public int TrackedKeyCount => _failures.Count;
 
         public AuthFailureRateLimiter(int maxFailures, TimeSpan window, Func<DateTimeOffset> utcNow = null)
         {
@@ -40,15 +46,16 @@ namespace SKERPAPI.Core.Security.Authentication
                 return false;
             }
 
-            if (!_failures.TryGetValue(key, out var timestamps))
+            if (!_failures.TryGetValue(key, out var entry))
             {
                 retryAfterSeconds = 0;
                 return false;
             }
 
             var now = _utcNow();
-            lock (timestamps)
+            lock (entry)
             {
+                var timestamps = entry.Timestamps;
                 PruneExpired(timestamps, now);
                 if (timestamps.Count >= MaxFailures)
                 {
@@ -71,12 +78,21 @@ namespace SKERPAPI.Core.Security.Authentication
                 return 0;
 
             var now = _utcNow();
-            var timestamps = _failures.GetOrAdd(key, _ => new List<DateTimeOffset>());
-            lock (timestamps)
+            SweepIfDue(now);
+
+            while (true)
             {
-                PruneExpired(timestamps, now);
-                timestamps.Add(now);
-                return timestamps.Count;
+                var entry = _failures.GetOrAdd(key, _ => new FailureEntry());
+                lock (entry)
+                {
+                    // 取得後若已被清理或 Reset 移出字典，重新取得新的項目，避免失敗次數寫入孤兒清單
+                    if (entry.Evicted)
+                        continue;
+
+                    PruneExpired(entry.Timestamps, now);
+                    entry.Timestamps.Add(now);
+                    return entry.Timestamps.Count;
+                }
             }
         }
 
@@ -85,10 +101,48 @@ namespace SKERPAPI.Core.Security.Authentication
         /// </summary>
         public void Reset(string key)
         {
-            if (!string.IsNullOrEmpty(key))
+            if (!string.IsNullOrEmpty(key) && _failures.TryRemove(key, out var entry))
             {
-                _failures.TryRemove(key, out _);
+                lock (entry)
+                {
+                    entry.Evicted = true;
+                }
             }
+        }
+
+        /// <summary>
+        /// 每經過一個視窗長度，清除所有已無有效失敗紀錄的鍵，
+        /// 避免只失敗、從未成功的來源 IP 永久佔用記憶體。
+        /// </summary>
+        private void SweepIfDue(DateTimeOffset now)
+        {
+            var due = Interlocked.Read(ref _nextSweepUtcTicks);
+            if (now.UtcTicks < due)
+                return;
+
+            // 僅允許一個執行緒執行本輪清理
+            if (Interlocked.CompareExchange(ref _nextSweepUtcTicks, (now + Window).UtcTicks, due) != due)
+                return;
+
+            foreach (var pair in _failures)
+            {
+                var entry = pair.Value;
+                lock (entry)
+                {
+                    PruneExpired(entry.Timestamps, now);
+                    if (entry.Timestamps.Count == 0
+                        && ((ICollection<KeyValuePair<string, FailureEntry>>)_failures).Remove(pair))
+                    {
+                        entry.Evicted = true;
+                    }
+                }
+            }
+        }
+
+        private sealed class FailureEntry
+        {
+            public readonly List<DateTimeOffset> Timestamps = new List<DateTimeOffset>();
+            public bool Evicted;
         }
 
         /// <summary>
