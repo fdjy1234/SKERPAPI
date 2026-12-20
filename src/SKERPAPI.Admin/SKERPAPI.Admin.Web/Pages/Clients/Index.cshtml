@@ -1,0 +1,108 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "用戶端與金鑰";
+}
+<h1>用戶端與金鑰</h1>
+
+@if (!string.IsNullOrEmpty(Model.IssuedKey))
+{
+    <div class="card">
+        <strong>新金鑰（只顯示這一次）</strong>
+        <p class="key">@Model.IssuedKey</p>
+        <p class="muted">請將金鑰交給用戶端並妥善保存。資料庫只保存雜湊，無法反查明文。</p>
+    </div>
+}
+
+<h2>用戶端</h2>
+<table>
+    <tr><th>用戶端 ID</th><th>名稱</th><th>狀態</th><th>有效金鑰</th><th>角色</th><th></th></tr>
+    @foreach (var c in Model.Clients)
+    {
+        <tr>
+            <td><a asp-page="/Clients/Index" asp-route-clientId="@c.ClientId">@c.ClientId</a></td>
+            <td>@c.ClientName</td>
+            <td>@(c.IsEnabled ? "啟用" : "停用")</td>
+            <td>@c.ActiveKeyCount</td>
+            <td>@string.Join(", ", c.Roles)</td>
+            <td>
+                <form method="post" class="inline" asp-page-handler="SetEnabled">
+                    <input type="hidden" name="clientId" value="@c.ClientId" />
+                    <input type="hidden" name="enabled" value="@(!c.IsEnabled)" />
+                    <button class="secondary" type="submit">@(c.IsEnabled ? "停用" : "啟用")</button>
+                </form>
+            </td>
+        </tr>
+    }
+</table>
+
+<div class="card">
+    <strong>新增用戶端</strong>
+    <form method="post" asp-page-handler="Create">
+        <input type="text" name="newClientId" placeholder="用戶端 ID（英數、. _ -）" required maxlength="64" />
+        <input type="text" name="newClientName" placeholder="顯示名稱" required maxlength="100" />
+        <button type="submit">新增</button>
+    </form>
+</div>
+
+@if (!string.IsNullOrEmpty(Model.ClientId))
+{
+    <h2>用戶端：@Model.ClientId</h2>
+
+    <div class="card">
+        <strong>發出新金鑰</strong>
+        <form method="post" asp-page-handler="IssueKey">
+            <input type="hidden" name="clientId" value="@Model.ClientId" />
+            <input type="text" name="keyName" placeholder="金鑰名稱，例如 2027 輪替" required maxlength="100" value="default" />
+            <input type="number" name="expiryDays" min="0" max="3650" value="0" title="0 = 不過期" />
+            <span class="muted">到期天數（0 = 不過期）</span>
+            <button type="submit">發出金鑰</button>
+        </form>
+    </div>
+
+    <table>
+        <tr><th>金鑰 ID</th><th>名稱</th><th>狀態</th><th>到期（UTC）</th><th>建立（UTC）</th><th></th></tr>
+        @foreach (var k in Model.Keys)
+        {
+            <tr>
+                <td>@k.KeyId</td>
+                <td>@k.KeyName</td>
+                <td>@(k.IsEnabled ? "有效" : "已停用")</td>
+                <td>@(k.ExpiresAt?.ToString("yyyy-MM-dd") ?? "不過期")</td>
+                <td>@k.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>
+                <td>
+                    @if (k.IsEnabled)
+                    {
+                        <form method="post" class="inline" asp-page-handler="RevokeKey">
+                            <input type="hidden" name="clientId" value="@Model.ClientId" />
+                            <input type="hidden" name="keyId" value="@k.KeyId" />
+                            <button class="danger" type="submit">停用</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+    </table>
+
+    <h2>角色指派</h2>
+    var current = Model.Clients.FirstOrDefault(c => c.ClientId == Model.ClientId)?.Roles ?? new List<string>();
+    <table>
+        <tr><th>角色</th><th>說明</th><th>狀態</th><th></th></tr>
+        @foreach (var r in Model.AllRoles)
+        {
+            var assigned = current.Contains(r.RoleId);
+            <tr>
+                <td>@r.RoleId</td>
+                <td>@r.RoleName</td>
+                <td>@(assigned ? "已指派" : "未指派")</td>
+                <td>
+                    <form method="post" class="inline" asp-page-handler="@(assigned ? "RemoveRole" : "AssignRole")">
+                        <input type="hidden" name="clientId" value="@Model.ClientId" />
+                        <input type="hidden" name="roleId" value="@r.RoleId" />
+                        <button class="secondary" type="submit">@(assigned ? "移除" : "指派")</button>
+                    </form>
+                </td>
+            </tr>
+        }
+    </table>
+}

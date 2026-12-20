@@ -1,0 +1,49 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "角色";
+}
+<h1>角色</h1>
+<p class="note">角色與權限的變更最多約 60 秒後對 API 生效（RbacCacheTtlSeconds）。</p>
+
+@foreach (var role in Model.Roles)
+{
+    <div class="card">
+        <form method="post" asp-page-handler="Update" class="inline">
+            <strong>@role.RoleId</strong>
+            <input type="hidden" name="roleId" value="@role.RoleId" />
+            <input type="text" name="roleName" value="@role.RoleName" required maxlength="100" />
+            <input type="text" name="description" value="@role.Description" maxlength="200" placeholder="說明" />
+            <button class="secondary" type="submit">儲存名稱</button>
+        </form>
+        <form method="post" asp-page-handler="Delete" class="inline" style="float:right">
+            <input type="hidden" name="roleId" value="@role.RoleId" />
+            <button class="danger" type="submit">刪除角色</button>
+        </form>
+
+        <form method="post" asp-page-handler="SavePermissions">
+            <input type="hidden" name="roleId" value="@role.RoleId" />
+            <div class="perm-grid">
+                @foreach (var p in Model.Permissions)
+                {
+                    <label>
+                        <input type="checkbox" name="permissionCodes" value="@p.PermissionCode"
+                               checked="@role.Permissions.Contains(p.PermissionCode)" />
+                        @p.PermissionCode
+                    </label>
+                }
+            </div>
+            <button type="submit">儲存權限</button>
+        </form>
+    </div>
+}
+
+<div class="card">
+    <strong>新增角色</strong>
+    <form method="post" asp-page-handler="Create">
+        <input type="text" name="newRoleId" placeholder="角色代碼（英數底線）" required maxlength="64" />
+        <input type="text" name="newRoleName" placeholder="角色名稱" required maxlength="100" />
+        <input type="text" name="newRoleDescription" placeholder="說明" maxlength="200" />
+        <button type="submit">新增</button>
+    </form>
+</div>

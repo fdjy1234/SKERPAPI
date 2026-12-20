@@ -1,0 +1,23 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "系統設定";
+}
+<h1>系統設定（唯讀）</h1>
+<p class="note">此頁只讀取主系統的 Web.config appSettings，不提供修改。修改設定需要編輯檔案並重啟應用程式。</p>
+
+@if (Model.ErrorMessage is not null)
+{
+    <div class="msg err">@Model.ErrorMessage</div>
+}
+else
+{
+    <p class="muted">來源：@Model.SourcePath</p>
+    <table>
+        <tr><th>鍵</th><th>值</th></tr>
+        @foreach (var (key, value) in Model.Entries)
+        {
+            <tr><td><code>@key</code></td><td>@value</td></tr>
+        }
+    </table>
+}
