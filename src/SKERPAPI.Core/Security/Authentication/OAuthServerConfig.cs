@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Configuration;
 using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
+using SKERPAPI.Core.Interfaces;
 using Microsoft.Owin;
 using Microsoft.Owin.Security;
 using Microsoft.Owin.Security.OAuth;
@@ -33,7 +35,7 @@ namespace SKERPAPI.Core.Security.Authentication
         /// <summary>
         /// 配置並啟用 OAuth2 Authorization Server (自建 Token 端點)
         /// </summary>
-        public static void ConfigureOAuthServer(IAppBuilder app)
+        public static void ConfigureOAuthServer(IAppBuilder app, IApiKeyStore keyStore)
         {
             var expiryMinutesStr = ConfigurationManager.AppSettings[SecurityConstants.AppSettingsJwtExpiryMinutesKey];
             var expiryMinutes = 60; // 預設 60 分鐘
@@ -50,7 +52,7 @@ namespace SKERPAPI.Core.Security.Authentication
                 AllowInsecureHttp = allowInsecureHttp,
                 TokenEndpointPath = new PathString(TokenEndpointPath),
                 AccessTokenExpireTimeSpan = TimeSpan.FromMinutes(expiryMinutes),
-                Provider = new SkerpApiOAuthProvider(),
+                Provider = new SkerpApiOAuthProvider(keyStore),
                 // 使用預設的 Machine Key 保護 format
                 AccessTokenFormat = null
             };
@@ -70,15 +72,21 @@ namespace SKERPAPI.Core.Security.Authentication
     /// 處理 client_credentials 與 password grant type 的驗證邏輯。
     /// </summary>
     /// <remarks>
-    /// 此 Provider 目前使用 Web.config 中的 API Key 清單作為 Client 驗證來源。
-    /// 未來可替換為資料庫查詢或外部 IdP 驗證。
+    /// 以 IApiKeyStore 中的 API 金鑰作為 client_secret 驗證來源。
     /// </remarks>
     public class SkerpApiOAuthProvider : OAuthAuthorizationServerProvider
     {
+        private readonly IApiKeyStore _keyStore;
+
+        public SkerpApiOAuthProvider(IApiKeyStore keyStore)
+        {
+            _keyStore = keyStore ?? throw new ArgumentNullException(nameof(keyStore));
+        }
+
         /// <summary>
         /// 驗證 Client 身份 (client_id / client_secret)
         /// </summary>
-        public override Task ValidateClientAuthentication(OAuthValidateClientAuthenticationContext context)
+        public override async Task ValidateClientAuthentication(OAuthValidateClientAuthenticationContext context)
         {
             string clientId = null;
             string clientSecret = null;
@@ -89,34 +97,31 @@ namespace SKERPAPI.Core.Security.Authentication
                 context.TryGetFormCredentials(out clientId, out clientSecret);
             }
 
-            if (IsValidClient(clientId, clientSecret, ApiKeyAuthMiddleware.ValidateApiKey))
+            if (await IsValidClientAsync(clientId, clientSecret, context.Request.CallCancelled))
             {
                 context.Validated(clientId);
                 Log.Debug("OAuth: Client {ClientId} validated", clientId);
-                return Task.CompletedTask;
+                return;
             }
 
             // Gap O-6：不再允許匿名（無 client_id）用戶端取得 Token
             Log.Warning("OAuth: Client validation failed for {ClientId}", clientId ?? "(anonymous)");
             context.SetError("invalid_client", "Client authentication failed.");
             context.Rejected();
-            return Task.CompletedTask;
         }
 
         /// <summary>
         /// 驗證 client_id / client_secret 是否有效且相互對應。
-        /// client_secret 必須為該 client_id 在 Security:ApiKeys 中設定的金鑰，
+        /// client_secret 必須為該 client_id 登記的金鑰，
         /// 不可使用其他用戶端的金鑰冒用身分。
         /// </summary>
-        internal static bool IsValidClient(string clientId, string clientSecret, Func<string, ApiKeyValidationResult> validateSecret)
+        internal async Task<bool> IsValidClientAsync(string clientId, string clientSecret, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrEmpty(clientId) || string.IsNullOrEmpty(clientSecret))
                 return false;
 
-            var result = validateSecret(clientSecret);
-            return result != null
-                   && result.IsValid
-                   && string.Equals(result.ClientId, clientId, StringComparison.Ordinal);
+            var ownerClientId = await _keyStore.FindClientIdAsync(clientSecret, cancellationToken);
+            return string.Equals(ownerClientId, clientId, StringComparison.Ordinal);
         }
 
         /// <summary>

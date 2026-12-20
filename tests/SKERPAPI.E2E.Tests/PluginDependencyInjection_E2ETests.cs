@@ -1,6 +1,5 @@
 using System;
 using System.CodeDom.Compiler;
-using System.Configuration;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -65,14 +64,15 @@ namespace SKERPAPI.PluginTest
         private static HttpServer _server;
         private static HttpClient _client;
 
+        /// <summary>任何測試啟動 Host 後外掛 DLL 就會被鎖定，因此須在所有測試之前編譯。</summary>
+        [AssemblyInitialize]
+        public static void AssemblyInitialize(TestContext _) => CompilePlugins();
+
         [ClassInitialize]
         public static void ClassInitialize(TestContext _)
         {
-            CompilePlugins();
-            ConfigurationManager.AppSettings["RbacApiBaseUrl"] = "http://localhost";
-
             _config = new HttpConfiguration();
-            WebApiConfig.Register(_config);
+            WebApiConfig.Register(_config, new AllPermissionsRbacServiceStub());
             _server = new HttpServer(_config);
             _client = new HttpClient(_server) { BaseAddress = new Uri("http://localhost/") };
         }

@@ -39,6 +39,8 @@ SKERPAPI.sln
 │   │   ├── Models/                 ← ApiResponse, PagedResult
 │   │   ├── Modules/                ← IModuleInitializer 介面
 │   │   ├── Extensions/             ← HttpConfiguration 擴展
+│   │   ├── Permissions/            ← RbacPermissions 權限常量
+│   │   ├── Services/               ← SqlRbacStore, CachingRbacService
 │   │   └── Security/               ← 安全模組 ★ NEW
 │   │       ├── SecurityConstants.cs
 │   │       ├── Authentication/     ← OWIN 認證中介層
@@ -47,12 +49,8 @@ SKERPAPI.sln
 │   │       │   ├── TokenEndpointRateLimitMiddleware.cs
 │   │       │   ├── ClientCertificateAuthMiddleware.cs
 │   │       │   ├── OAuthServerConfig.cs
+│   │       │   ├── RbacStoreUnavailableMiddleware.cs
 │   │       │   └── AuthenticationRequiredMiddleware.cs
-│   │       ├── Authorization/      ← 可插拔 RBAC 授權
-│   │       │   ├── IAuthorizationProvider.cs
-│   │       │   ├── PermissionAuthorizeAttribute.cs
-│   │       │   ├── ConfigBasedAuthProvider.cs
-│   │       │   └── DbRbacAuthProvider.cs
 │   │       └── Cors/               ← CORS 雙層配置
 │   │           └── CorsConfig.cs
 │   ├── SKERPAPI.Host/              ← Web 主機（唯一部署單位）
@@ -72,13 +70,14 @@ SKERPAPI.sln
 │   │       ├── AuthFailureRateLimiterTests.cs
 │   │       ├── OAuthServerConfigTests.cs
 │   │       ├── ClientCertificateAuthMiddlewareTests.cs
-│   │       ├── PermissionAuthorizeAttributeTests.cs
-│   │       ├── DbRbacAuthProviderTests.cs
 │   │       └── CorsConfigTests.cs
 │   ├── SKERPAPI.AOI.Tests/
 │   ├── SKERPAPI.CAR.Tests/
 │   └── SKERPAPI.E2E.Tests/
+├── database/                        ← RBAC 資料表與初始資料 SQL
 ├── scripts/
+│   ├── init-rbac-db.ps1             ← 建立 RBAC 資料庫
+│   ├── new-api-key.ps1              ← 產生 API 金鑰
 │   └── test.ps1                     ← 建置 + 逐專案執行測試
 ├── docs/
 │   ├── work/                        ← 工作報告
@@ -134,14 +133,13 @@ IIS 啟動
 ### 3.2 Web.config 安全設定
 
 ```xml
+<connectionStrings>
+  <!-- 用戶端、API 金鑰與權限資料庫；執行帳號只需要 SELECT 權限 -->
+  <add name="RbacDb" connectionString="..." providerName="System.Data.SqlClient" />
+</connectionStrings>
 <appSettings>
   <!-- OWIN 自動啟動 -->
   <add key="owin:AutomaticAppStartup" value="true" />
-
-  <!-- API Key 認證 -->
-  <add key="Security:ApiKeys" value="" />           <!-- 多金鑰: clientId:key,clientId:key -->
-  <!-- <add key="ApiKey" value="" /> -->           <!-- 舊版單一金鑰（已棄用） -->
-  <add key="Security:AllowDevApiKey" value="false" /> <!-- ⚠️ 僅限本機開發，正式環境禁止 true -->
 
   <!-- OAuth2 / JWT -->
   <add key="Jwt:Issuer" value="SKERPAPI" />
@@ -164,16 +162,38 @@ IIS 啟動
   <add key="Cors:AllowCredentials" value="true" />
   <add key="Cors:MaxAge" value="3600" />
 
-  <!-- RBAC 服務 -->
-  <add key="RbacApiBaseUrl" value="http://internal-rbac-api:8080" />
-  <add key="RbacApiTimeoutSeconds" value="10" />
-  <add key="RbacCacheTtlMinutes" value="5" />        <!-- RBAC 查詢結果快取分鐘數 -->
+  <!-- RBAC -->
+  <add key="RbacCacheTtlSeconds" value="60" />       <!-- 權限快取秒數 -->
 </appSettings>
 ```
 
 > [!WARNING]
-> **v2.3.0 行為變更（Fix-1）**：未設定任何 API Key 時，系統不再自動以 `dev-client` 放行。
-> 本機開發若需要舊行為，請在個人環境設定 `Security:AllowDevApiKey=true`，或直接設定 `Security:ApiKeys=dev:your-local-key`。
+> 使用 mTLS 時，正式環境必須設定 `Security:MtlsTrustedIssuers`。憑證的 CN 會成為 `client_id`，
+> 留空代表任何受 Windows 信任的 CA 都能簽發冒用該用戶端的憑證。
+
+### 3.3 建立 RBAC 資料庫與 API 金鑰
+
+```powershell
+pwsh ./scripts/init-rbac-db.ps1                                              # 建立資料表、初始角色與權限（可重複執行）
+pwsh ./scripts/new-api-key.ps1 -ClientId client-aoi -Roles AOI_Operator      # 建立用戶端與金鑰，金鑰只顯示一次
+```
+
+預設使用 LocalDB；其他伺服器請加 `-Server` 與 `-Database`（使用 Windows 驗證），並修改 `RbacDb` 連線字串。
+
+| 初始角色 | 權限 |
+|---|---|
+| `AOI_Operator` / `CAR_Operator` | 該模組目前所有端點的個別權限 |
+| `AOI_Admin` / `CAR_Admin` | `aoi:*:*` / `car:*:*` |
+
+常用操作：
+
+```sql
+-- 停用用戶端（金鑰立即失效；已發出的 Token 最多 RbacCacheTtlSeconds 後得到 403）
+UPDATE dbo.ApiClient SET IsEnabled = 0, UpdatedAt = SYSUTCDATETIME() WHERE ClientId = 'client-aoi';
+
+-- 輪替金鑰：先用 new-api-key.ps1 產生新金鑰，用戶端切換後再停用舊金鑰
+UPDATE dbo.ApiClientKey SET IsEnabled = 0 WHERE KeyId = 1;
+```
 
 ---
 
@@ -183,7 +203,7 @@ IIS 啟動
 
 | 認證方式 | Header / 機制 | 適用場景 | 中介層 | 設定的 claim_id |
 |---|---|---|---|---|
-| **API Key** | `X-Api-Key: <key>` | 內部工具、服務間整合 | `ApiKeyAuthMiddleware` | `client_id` = `Security:ApiKeys` 中對應的 clientId |
+| **API Key** | `X-Api-Key: <key>` | 內部工具、服務間整合 | `ApiKeyAuthMiddleware` | `client_id` = 金鑰在資料庫中所屬的 ClientId |
 | **OAuth2 Bearer** | `Authorization: Bearer <token>` | SPA、Mobile、第三方 | `OAuthBearerAuthenticationMiddleware` | `client_id` = clientId |
 | **mTLS** | TLS Client Certificate | M2M、工廠設備 | `ClientCertificateAuthMiddleware` | `client_id` = CN（無 CN 時回退 Subject DN），另附 `cert_subject` |
 
@@ -191,9 +211,9 @@ IIS 啟動
 
 ```bash
 # client_credentials grant
-# client_secret 必須是該 client_id 在 Security:ApiKeys 中的金鑰（不可借用其他 client 的金鑰）
+# client_secret 必須是該 client_id 的 API 金鑰（不可借用其他 client 的金鑰）
 curl -X POST http://localhost/api/token \
-  -d "grant_type=client_credentials&client_id=client-aoi&client_secret=key123"
+  -d "grant_type=client_credentials&client_id=client-aoi&client_secret=<API 金鑰>"
 ```
 
 > [!IMPORTANT]
@@ -230,33 +250,9 @@ curl -H "Authorization: Bearer eyJhbGciOi..." http://localhost/webapi/aoi/v1/aoi
 
 ## 5. 授權 (Authorization)
 
-> **Fix-2 重要變更**：`RbacAuthorizeAttribute` 現已支援全部三種認證方式。OAuth Bearer Token 及 mTLS 用戶端不再需要額外傳入 `X-Api-Key` Header 便可通過 Layer 2 授權檢查。
+### 5.1 使用 RbacAuthorize Attribute
 
-### 5.1 使用 PermissionAuthorize Attribute
-
-```csharp
-using SKERPAPI.Core.Security.Authorization;
-
-[RoutePrefix("webapi/aoi/v1/workorder")]
-public class WorkOrderController : ApiBaseController
-{
-    [HttpGet, Route("{id}")]
-    [PermissionAuthorize("aoi:workorder:read")]        // 讀取權限
-    public IHttpActionResult GetWorkOrder(string id) { ... }
-
-    [HttpPost, Route("create")]
-    [PermissionAuthorize("aoi:workorder:create")]      // 建立權限
-    public IHttpActionResult CreateOrder([FromBody] MyDto request) { ... }
-
-    [HttpDelete, Route("{id}")]
-    [PermissionAuthorize("aoi:workorder:delete")]      // 刪除權限
-    public IHttpActionResult DeleteOrder(string id) { ... }
-}
-```
-
-### 5.1b 使用 RbacAuthorize Attribute（外部 RBAC API）
-
-`RbacAuthorizeAttribute` 呼叫外部 RBAC 服務（`RbacApiBaseUrl`）進行權限解析，支援所有三種認證方式。
+`RbacAuthorizeAttribute` 依 `client_id` 從資料庫讀取角色與權限，三種認證方式皆適用。
 
 ```csharp
 using SKERPAPI.Core.Filters;
@@ -266,7 +262,7 @@ using SKERPAPI.Core.Permissions;
 public class AoiController : ApiBaseController
 {
     [HttpGet, Route("status")]
-    [RbacAuthorize(Permission = RbacPermissions.Aoi.StatusRead)]
+    [RbacAuthorize(Permission = RbacPermissions.Aoi.StatusQuery)]
     public IHttpActionResult GetStatus() { ... }
 
     [HttpPost, Route("inspect")]
@@ -275,14 +271,9 @@ public class AoiController : ApiBaseController
 }
 ```
 
-#### 身份識別優先順序（Fix-2 實作後）
+新增權限時，須同時修改 `RbacPermissions.cs` 與 `database/002_rbac_seed.sql`，測試會檢查兩者是否一致。
 
-`RbacAuthorizeAttribute` 從以下順序尋找 `clientId`：
-
-1. `ClaimsPrincipal.FindFirst("client_id")` — OWIN Layer 1 設定，支援 OAuth Bearer 及 mTLS
-2. `ClaimsPrincipal.FindFirst(ClaimTypes.Name)` — 備用 Name Claim
-3. `X-Api-Key` Header — 向後相容舊版 API Key 用戶端
-4. 三者均為空 → **401 Unauthorized**
+身分只取自認證層設定的 `ClaimsPrincipal`（`client_id`，其次 Name），不會讀取請求 Header。
 
 #### 三種認證方式對應的呼叫方式
 
@@ -295,12 +286,12 @@ curl -H "Authorization: Bearer eyJhbGciOi..." \
 curl --cert client.pem --key client.key \
      https://localhost/webapi/aoi/v1/aoi01/inspect
 
-# 方式 3: API Key （舊版向後相容）
+# 方式 3: API Key
 curl -H "X-Api-Key: my-key-value" \
      http://localhost/webapi/aoi/v1/aoi01/inspect
 ```
 
-三種方式均使用同一個 `clientId` 向 RBAC 服務查詢權限，不需修改 Controller 代碼。
+三種方式均使用同一個 `clientId` 查詢權限，不需修改 Controller 代碼。
 
 ### 5.2 權限代碼命名規則
 
@@ -308,14 +299,18 @@ curl -H "X-Api-Key: my-key-value" \
 {module}:{resource}:{action}
 ```
 
-範例：`aoi:workorder:create`, `car:vehicle:read`, `admin:config:write`
+範例：`aoi:workorder:create`, `car:vehicle:query`
+
+action 統一使用：`query` / `create` / `update` / `delete` / `execute` / `export` / `import` / `print`。
 
 ### 5.3 萬用字元支援
+
+萬用字元權限也必須先登記於 `dbo.Permission`，才能指派給角色。
 
 | 授權設定 | 匹配的權限 |
 |---|---|
 | `aoi:*:*` | 所有 AOI 權限 |
-| `aoi:*:read` | AOI 所有資源的讀取權限 |
+| `aoi:*:query` | AOI 所有資源的查詢權限 |
 | `*:*:*` | 超級管理員 |
 
 ### 5.4 授權行為
@@ -324,21 +319,8 @@ curl -H "X-Api-Key: my-key-value" \
 |---|---|---|
 | 未認證 | 401 Unauthorized | 未通過任何認證 |
 | 已認證但無權限 | 403 Forbidden | 認證通過但缺少所需權限 |
-| 無 Provider 註冊 | 200 (Fallback) | 僅檢查是否認證，放行所有授權 |
-
-### 5.5 切換授權 Provider
-
-在 `AutofacConfig.cs` 中修改一行即可：
-
-```csharp
-// 開發環境：全部放行
-builder.RegisterType<ConfigBasedAuthProvider>()
-    .As<IAuthorizationProvider>().SingleInstance();
-
-// 正式環境：切換為 DB RBAC
-// builder.RegisterType<DbRbacAuthProvider>()
-//     .As<IAuthorizationProvider>().SingleInstance();
-```
+| 已認證但未登記或已停用 | 403 Forbidden | 資料庫中沒有啟用的用戶端 |
+| 資料庫無法使用 | 503 Service Unavailable | 不放行，也不計入認證失敗次數 |
 
 ---
 
@@ -444,7 +426,8 @@ webapi/{系統代號}/{版本}/{功能代號}/{Action 或 ID}
 ```csharp
 using System.Web.Http;
 using SKERPAPI.Core.Controllers;
-using SKERPAPI.Core.Security.Authorization;
+using SKERPAPI.Core.Filters;
+using SKERPAPI.Core.Permissions;
 
 namespace SKERPAPI.AOI.Controllers.V1
 {
@@ -459,7 +442,7 @@ namespace SKERPAPI.AOI.Controllers.V1
         }
 
         [HttpGet, Route("{id}")]
-        [PermissionAuthorize("aoi:workorder:read")]
+        [RbacAuthorize(Permission = RbacPermissions.Aoi.WorkOrderQuery)]   // 先於 RbacPermissions 新增
         public IHttpActionResult GetWorkOrder(string id)
         {
             var result = _mesService.GetWorkOrderDetails(id);
@@ -467,7 +450,7 @@ namespace SKERPAPI.AOI.Controllers.V1
         }
 
         [HttpPost, Route("create")]
-        [PermissionAuthorize("aoi:workorder:create")]
+        [RbacAuthorize(Permission = RbacPermissions.Aoi.WorkOrderCreate)]
         public IHttpActionResult CreateOrder([FromBody] MyDto request)
         {
             if (!ModelState.IsValid) return ApiFail("Validation failed.");
@@ -495,12 +478,12 @@ namespace SKERPAPI.AOI.Controllers.V1
 }
 ```
 
-### 失敗回應 (HTTP 400/401/403/404/500)
+### 失敗回應 (HTTP 400/401/403/404/500/503)
 ```json
 {
   "success": false,
   "data": null,
-  "errorMessage": "Forbidden. Permission 'admin:config:write' is required.",
+  "errorMessage": "Forbidden. Required permission: aoi:inspection:execute",
   "traceId": "xyz789",
   "timestamp": "2026-04-18T01:00:00Z"
 }
@@ -520,8 +503,8 @@ namespace SKERPAPI.AOI.Controllers.V1
 ### 自動註冊規則
 1. **Controller**: 自動發現並註冊
 2. **Service**: 類別名稱以 `Service` 結尾的，自動註冊為介面實作
-3. **IAuthorizationProvider**: 手動註冊，可切換 Provider 實作
-4. **生命週期**: Service=`InstancePerRequest`, IAuthorizationProvider=`SingleInstance`
+3. **IRbacService**: 於 `Startup` 建立並手動註冊
+4. **生命週期**: Service=`InstancePerRequest`, IRbacService=`SingleInstance`
 
 ---
 
@@ -529,16 +512,16 @@ namespace SKERPAPI.AOI.Controllers.V1
 
 | 機制 | 元件 | 層級 | 說明 |
 |---|---|---|---|
-| 認證: API Key | `ApiKeyAuthMiddleware` | OWIN MW | 多金鑰支援、常數時間比對、未設定金鑰預設拒絕，設定 ClaimsPrincipal(client_id) |
+| 認證: API Key | `ApiKeyAuthMiddleware` | OWIN MW | 以 SHA-256 雜湊查詢資料庫、支援多金鑰與到期日，設定 ClaimsPrincipal(client_id) |
 | 認證: OAuth2 | `OAuthServerConfig` | OWIN MW | 自建 Token 端點（client_credentials；client_id 與 secret 綁定），設定 ClaimsPrincipal(client_id) |
 | 認證: mTLS | `ClientCertificateAuthMiddleware` | OWIN MW | Windows CA 驗證、支援 `MtlsRevocationMode`、提取 CN 為 `client_id`（無 CN 回退 SubjectDN），另附 `cert_subject` |
 | 認證閘門 | `AuthenticationRequiredMiddleware` | OWIN MW | 至少一種認證通過，整合 `AuthFailureRateLimiter`（失敗過多回傳 429 + Retry-After） |
 | Token 端點限流 | `TokenEndpointRateLimitMiddleware` | OWIN MW | `/api/token` 失敗過多回傳 429，與認證閘門共用同一 IP 計數；認證或取得 Token 成功都不會清除計數，紀錄到期後自動失效 |
 | CORS Layer 1 | `CorsConfig` | OWIN MW | 全域 preflight |
 | CORS Layer 2 | `[EnableCors]` | Web API | Controller/Action 精細控制 |
-| **Layer 2 授權** | **`RbacAuthorizeAttribute`** | **Web API Filter** | **優先讀 ClaimsPrincipal，回退 X-Api-Key Header，呼叫外部 RBAC API** |
-| 授權 (Plugin) | `PermissionAuthorizeAttribute` | Web API Filter | 使用 IAuthorizationProvider 提供者模式 |
-| RBAC 服務 | `CachingRbacService` + `RbacServiceClient` | Service Layer | HTTP 呼叫外部 RBAC API，内建 5 分鐘快取 |
+| **Layer 2 授權** | **`RbacAuthorizeAttribute`** | **Web API Filter** | **讀取 ClaimsPrincipal 的 client_id，比對資料庫中的權限** |
+| RBAC 服務 | `CachingRbacService` + `SqlRbacStore` | Service Layer | 讀取 SQL Server，權限快取 60 秒 |
+| 資料庫故障 | `RbacStoreUnavailableMiddleware` | OWIN MW | 認證期間資料庫無法使用時回應 503 |
 | 限速 | `RateLimitAttribute` | Web API Filter | 預設 100 次/分鐘 |
 | 審計日誌 | `AuditLogAttribute` | Web API Filter | API 呼叫生命週期 |
 | 安全標頭 | `SecurityHeadersAttribute` | Web API Filter | XSS/Clickjacking 防護 |
@@ -577,6 +560,9 @@ pwsh ./scripts/test.ps1 -NoRestore   # 套件已還原 / 離線環境
 > 請勿直接使用 `dotnet test SKERPAPI.sln`：多個 net48 testhost 平行啟動時偶發卡住，腳本會逐專案執行並加上 `--blame-hang-timeout`。
 > MSTest 4 請使用 `[TestMethod]` + `[DataRow]`，`[DataTestMethod]` 已過時（MSTEST0044）。
 
+RBAC 資料庫測試預設使用 LocalDB，會自行建立並刪除臨時資料庫；沒有 LocalDB 時這些測試會標示為未執行（Inconclusive）。
+可用環境變數 `SKERPAPI_TEST_SQL` 指定其他 SQL Server。
+
 ### Red → Green → Refactor
 1. **Red**: 先寫測試（測試必定失敗）
 2. **Green**: 寫最少量的程式碼讓測試通過
@@ -585,14 +571,13 @@ pwsh ./scripts/test.ps1 -NoRestore   # 套件已還原 / 離線環境
 ### 測試結構 (AAA 模式)
 ```csharp
 [TestMethod]
-public void HasPermission_AdminRole_HasAllPermissions()
+public void HasPermission_ModuleWildcard_CoversModulePermission()
 {
     // Arrange
-    var provider = new DbRbacAuthProvider();
-    provider.AssignRole("admin", "Admin");
+    var context = new RbacContext { IsRegistered = true, Permissions = new[] { "aoi:*:*" } };
 
     // Act
-    var result = provider.HasPermission("admin", "aoi:workorder:create");
+    var result = context.HasPermission("aoi:inspection:execute");
 
     // Assert
     Assert.IsTrue(result);

@@ -26,7 +26,7 @@ namespace SKERPAPI.CAR.Controllers.V1
         /// 取得 CAR 系統資訊
         /// </summary>
         [HttpGet, Route("info")]
-        [RbacAuthorize(Permission = RbacPermissions.Car.SystemRead)]
+        [RbacAuthorize(Permission = RbacPermissions.Car.SystemQuery)]
         public IHttpActionResult GetInfo()
         {
             return ApiOk(new
@@ -41,7 +41,7 @@ namespace SKERPAPI.CAR.Controllers.V1
         /// <summary>
         /// 註冊新車輛
         /// </summary>
-        [HttpPost, Route("register")]        [RbacAuthorize(Permission = RbacPermissions.Car.VehicleRegister)]        public IHttpActionResult RegisterCar([FromBody] CarRegistrationRequest request)
+        [HttpPost, Route("register")]        [RbacAuthorize(Permission = RbacPermissions.Car.VehicleCreate)]        public IHttpActionResult RegisterCar([FromBody] CarRegistrationRequest request)
         {
             if (!ValidateRequest())
             {
@@ -55,7 +55,7 @@ namespace SKERPAPI.CAR.Controllers.V1
         /// <summary>
         /// 取得車輛清單 (分頁)
         /// </summary>
-        [HttpGet, Route("list")]        [RbacAuthorize(Permission = RbacPermissions.Car.VehicleRead)]        public IHttpActionResult GetCars(int page = 1, int pageSize = 20)
+        [HttpGet, Route("list")]        [RbacAuthorize(Permission = RbacPermissions.Car.VehicleQuery)]        public IHttpActionResult GetCars(int page = 1, int pageSize = 20)
         {
             var result = _carService.GetAllCars(page, pageSize);
             return ApiPagedOk(result.Items, result.TotalCount, page, pageSize);
@@ -64,7 +64,7 @@ namespace SKERPAPI.CAR.Controllers.V1
         /// <summary>
         /// 取得指定車輛資訊
         /// </summary>
-        [HttpGet, Route("{carId}")]        [RbacAuthorize(Permission = RbacPermissions.Car.VehicleRead)]        public IHttpActionResult GetCar(string carId)
+        [HttpGet, Route("{carId}")]        [RbacAuthorize(Permission = RbacPermissions.Car.VehicleQuery)]        public IHttpActionResult GetCar(string carId)
         {
             var car = _carService.GetCarInfo(carId);
             if (car == null)

@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Configuration;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Owin;
 using Microsoft.Owin.Builder;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Owin;
+using SKERPAPI.Core.Interfaces;
 using SKERPAPI.Host;
 
 namespace SKERPAPI.E2E.Tests
@@ -24,11 +26,24 @@ namespace SKERPAPI.E2E.Tests
 
         private static readonly string[] _settingKeys =
         {
-            "Security:ApiKeys", "Security:AuthRateLimitMaxFailures", "Security:AuthRateLimitWindowSeconds"
+            "Security:AuthRateLimitMaxFailures", "Security:AuthRateLimitWindowSeconds"
         };
 
         private readonly Dictionary<string, string> _originalSettings = new Dictionary<string, string>();
         private Func<IDictionary<string, object>, Task> _pipeline;
+        private readonly StubKeyStore _keyStore = new StubKeyStore();
+
+        private sealed class StubKeyStore : IApiKeyStore
+        {
+            public bool Unavailable { get; set; }
+
+            public Task<string> FindClientIdAsync(string apiKey, CancellationToken cancellationToken = default)
+            {
+                if (Unavailable)
+                    throw new RbacStoreUnavailableException(new Exception("down"));
+                return Task.FromResult(apiKey == ValidSecret ? "client-a" : null);
+            }
+        }
 
         [TestInitialize]
         public void TestInitialize()
@@ -36,13 +51,12 @@ namespace SKERPAPI.E2E.Tests
             foreach (var key in _settingKeys)
                 _originalSettings[key] = ConfigurationManager.AppSettings[key];
 
-            ConfigurationManager.AppSettings["Security:ApiKeys"] = "client-a:" + ValidSecret;
             ConfigurationManager.AppSettings["Security:AuthRateLimitMaxFailures"] = MaxFailures.ToString();
             ConfigurationManager.AppSettings["Security:AuthRateLimitWindowSeconds"] = "600";
 
             var app = new AppBuilder();
             app.Properties["host.AppName"] = "SKERPAPI.E2E.Tests";
-            Startup.ConfigureAuth(app);
+            Startup.ConfigureAuth(app, _keyStore);
             app.Run(context =>
             {
                 context.Response.StatusCode = 200;
@@ -117,6 +131,21 @@ namespace SKERPAPI.E2E.Tests
 
             Assert.AreEqual(429, (await SendApi("wrong")).StatusCode);
             Assert.AreEqual(429, (await RequestToken("wrong")).StatusCode);
+        }
+
+        [TestMethod]
+        public async Task KeyStoreUnavailable_Returns503_AndIsNotCountedAsFailure()
+        {
+            _keyStore.Unavailable = true;
+            for (var i = 0; i < MaxFailures + 1; i++)
+            {
+                Assert.AreEqual(503, (await RequestToken(ValidSecret)).StatusCode);
+                Assert.AreEqual(503, (await SendApi(ValidSecret)).StatusCode);
+            }
+
+            _keyStore.Unavailable = false;
+            Assert.AreEqual(200, (await RequestToken(ValidSecret)).StatusCode);
+            Assert.AreEqual(200, (await SendApi(ValidSecret)).StatusCode);
         }
 
         private Task<IOwinResponse> SendApi(string apiKey)

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Http.Dependencies;
@@ -64,53 +66,36 @@ namespace SKERPAPI.E2E.Tests
 
     /// <summary>
     /// E2E 測試用 RBAC Service Stub。
-    /// 接受所有 E2E_TEST_KEY，並允許所有權限。
+    /// 除 NO_PERMISSION_KEY 外，所有用戶端皆擁有全部權限。
     /// </summary>
     internal sealed class AllPermissionsRbacServiceStub : IRbacService
     {
         public const string E2ETestApiKey = "E2E_TEST_KEY";
 
-        public Task<RbacContext> ResolveAsync(string apiKey, CancellationToken cancellationToken = default)
+        public Task<RbacContext> ResolveAsync(string clientId, CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrEmpty(apiKey))
-                return Task.FromResult(RbacContext.Unauthenticated());
-
-            // 模擬無效金鑰
-            if (apiKey == "INVALID_KEY")
-                return Task.FromResult(RbacContext.Unauthenticated());
-
-            // 模擬有效但權限不足的金鑰（用於 403 測試）
-            if (apiKey == "NO_PERMISSION_KEY")
-            {
-                return Task.FromResult(new RbacContext
-                {
-                    IsAuthenticated = true,
-                    ApiKey = apiKey,
-                    Permissions = new List<string>() // 無任何 Permission
-                });
-            }
-
-            // 預設：所有 E2E 測試用金鑰皆通過，給予全部權限
             return Task.FromResult(new RbacContext
             {
-                IsAuthenticated = true,
-                ApiKey = apiKey,
-                KeyName = "E2E Test Key",
-                Roles = new List<string> { "E2E_TESTER" },
-                Permissions = new List<string>
-                {
-                    "aoi:status:read",
-                    "aoi:inspection:execute",
-                    "aoi:inspection:history",
-                    "aoi:device:read",
-                    "car:system:read",
-                    "car:vehicle:register",
-                    "car:vehicle:read",
-                    "car:maintenance:read",
-                    "car:maintenance:create"
-                }
+                IsRegistered = true,
+                ClientId = clientId,
+                Permissions = clientId == "NO_PERMISSION_KEY" ? new string[0] : new[] { "*:*:*" }
             });
         }
     }
-}
 
+    /// <summary>
+    /// 模擬 OWIN 認證層：以 X-Api-Key 的值作為 client_id，INVALID_KEY 視為認證失敗。
+    /// </summary>
+    internal sealed class TestAuthenticationHandler : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Headers.TryGetValues("X-Api-Key", out var values) && values.First() != "INVALID_KEY")
+            {
+                request.GetRequestContext().Principal = new ClaimsPrincipal(
+                    new ClaimsIdentity(new[] { new Claim("client_id", values.First()) }, "Test"));
+            }
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+}

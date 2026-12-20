@@ -29,4 +29,9 @@
     <ProjectReference Include="..\..\src\SKERPAPI.Host\SKERPAPI.Host.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\TestRbacDatabase.cs" Link="Shared\TestRbacDatabase.cs" />
+    <Reference Include="System.Data" />
+  </ItemGroup>
+
 </Project>

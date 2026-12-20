@@ -22,15 +22,13 @@ namespace SKERPAPI.Core.Security
         public const string OAuthLocalAuthenticationType = "OAuthLocalToken";
 
         // ── Custom Claim Types ────────────────────────────────────
-        public const string PermissionClaimType = "permission";
         public const string ClientIdClaimType = "client_id";
         public const string CertificateThumbprintClaimType = "cert_thumbprint";
         public const string CertificateSubjectClaimType = "cert_subject";
 
         // ── AppSettings Keys ──────────────────────────────────────
-        public const string AppSettingsApiKeysKey = "Security:ApiKeys";
-        public const string AppSettingsLegacyApiKeyKey = "ApiKey";
-        public const string AppSettingsAllowDevApiKeyKey = "Security:AllowDevApiKey";
+        public const string RbacConnectionStringName = "RbacDb";
+        public const string AppSettingsRbacCacheTtlSecondsKey = "RbacCacheTtlSeconds";
         public const string AppSettingsOAuthPasswordGrantEnabledKey = "Security:OAuthPasswordGrantEnabled";
         public const string AppSettingsJwtIssuerKey = "Jwt:Issuer";
         public const string AppSettingsJwtAudienceKey = "Jwt:Audience";
