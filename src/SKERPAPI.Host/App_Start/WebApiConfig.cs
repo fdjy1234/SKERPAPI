@@ -3,6 +3,7 @@ using System.Web.Http.Routing;
 using Asp.Versioning;
 using Asp.Versioning.Routing;
 using SKERPAPI.Core.Extensions;
+using SKERPAPI.Core.Interfaces;
 using SKERPAPI.Core.Security.Cors;
 
 namespace SKERPAPI.Host
@@ -13,7 +14,7 @@ namespace SKERPAPI.Host
     /// </summary>
     public static class WebApiConfig
     {
-        public static void Register(HttpConfiguration config)
+        public static void Register(HttpConfiguration config, IRbacService rbacService)
         {
             // 0. JSON 序列化設定 (使用 camelCase)
             var jsonFormatter = config.Formatters.JsonFormatter;
@@ -51,7 +52,7 @@ namespace SKERPAPI.Host
             PluginLoader.LoadPlugins();
 
             // 6. 配置 Autofac DI 容器
-            AutofacConfig.Register(config);
+            AutofacConfig.Register(config, rbacService);
 
             // 7. 初始化外部 Plugin 模組（需在 DependencyResolver 設定之後）
             PluginLoader.InitializePlugins(config);

@@ -33,7 +33,7 @@ namespace SKERPAPI.AOI.Controllers.V2
 
         /// <summary>取得 AOI 系統狀態</summary>
         [HttpGet, Route("status")]
-        [RbacAuthorize(Permission = RbacPermissions.Aoi.StatusRead)]
+        [RbacAuthorize(Permission = RbacPermissions.Aoi.StatusQuery)]
         public IHttpActionResult GetStatus()
         {
             var status = _aoiService.GetStatus();
@@ -67,7 +67,7 @@ namespace SKERPAPI.AOI.Controllers.V2
 
         /// <summary>查詢 AOI 檢測歷史記錄（分頁）</summary>
         [HttpGet, Route("history")]
-        [RbacAuthorize(Permission = RbacPermissions.Aoi.InspectionHistory)]
+        [RbacAuthorize(Permission = RbacPermissions.Aoi.InspectionQuery)]
         public IHttpActionResult GetHistory(int page = 1, int pageSize = 20)
         {
             var result = _aoiService.GetInspectionHistory(page, pageSize);

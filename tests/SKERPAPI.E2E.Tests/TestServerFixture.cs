@@ -40,6 +40,8 @@ namespace SKERPAPI.E2E.Tests
             jsonFormatter.SerializerSettings.ContractResolver = new Newtonsoft.Json.Serialization.CamelCasePropertyNamesContractResolver();
             jsonFormatter.SerializerSettings.DateTimeZoneHandling = Newtonsoft.Json.DateTimeZoneHandling.Utc;
 
+            config.MessageHandlers.Add(new TestAuthenticationHandler());
+
             // 配置 Core filters
             config.RegisterCoreFilters();
 

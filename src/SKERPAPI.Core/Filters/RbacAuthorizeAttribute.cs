@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Security.Claims;
@@ -18,8 +16,8 @@ namespace SKERPAPI.Core.Filters
 {
     /// <summary>
     /// RBAC 動態授權過濾器（Layer 2）。
-    /// 優先讀取 OWIN Layer 1 設定的 ClaimsPrincipal（支援 OAuth 2.0 Bearer Token 及 mTLS），
-    /// 向後相容則回退讀取 X-Api-Key Header；呼叫 IRbacService 解析角色與權限，
+    /// 讀取 OWIN 認證層設定的 ClaimsPrincipal（API Key、OAuth Bearer Token、mTLS），
+    /// 呼叫 IRbacService 解析角色與權限，
     /// 依 Permission 屬性決定是否允許存取。
     /// </summary>
     /// <remarks>
@@ -28,13 +26,13 @@ namespace SKERPAPI.Core.Filters
     ///   public IHttpActionResult Inspect([FromBody] AOIInspectionRequest request) { ... }
     ///
     /// 身份識別優先順序：
-    ///   1. ClaimsPrincipal.FindFirst("client_id") — OAuth Bearer Token / mTLS 用戶端
+    ///   1. ClaimsPrincipal.FindFirst("client_id") — API Key / OAuth Bearer Token / mTLS 用戶端
     ///   2. ClaimsPrincipal.FindFirst(ClaimTypes.Name) — 備用 Name claim
-    ///   3. X-Api-Key Header — 舊版 API Key 向後相容
     ///
     /// 失敗策略（Fail-Closed）：
-    ///   - RBAC API 無法連線 → 503 Service Unavailable
+    ///   - RBAC 資料庫無法使用 → 503 Service Unavailable
     ///   - 無有效身份識別      → 401 Unauthorized
+    ///   - 用戶端未登記或已停用 → 403 Forbidden
     ///   - 無對應 Permission    → 403 Forbidden
     /// </remarks>
     [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, AllowMultiple = false)]
@@ -51,19 +49,12 @@ namespace SKERPAPI.Core.Filters
             HttpActionContext actionContext,
             CancellationToken cancellationToken)
         {
-            // ── 身份識別解析：優先 ClaimsPrincipal（Layer 1），回退 X-Api-Key Header ──
-            // 1. 嘗試從 OWIN 中間件設定的 ClaimsPrincipal 取得 client_id
+            // 只信任認證層（OWIN）確認過的身分，不讀取請求自行宣告的值
             var principal = actionContext.RequestContext.Principal as ClaimsPrincipal;
-            var clientId = principal?.FindFirst(SecurityConstants.ClientIdClaimType)?.Value
-                        ?? principal?.FindFirst(ClaimTypes.Name)?.Value;
-
-            // 2. Fallback：讀取 X-Api-Key Header（向後相容舊版 API Key 用戶端）
-            if (string.IsNullOrEmpty(clientId))
-            {
-                if (actionContext.Request.Headers.TryGetValues(
-                    SecurityConstants.ApiKeyHeaderName, out IEnumerable<string> headerValues))
-                    clientId = headerValues.FirstOrDefault();
-            }
+            var clientId = principal?.Identity?.IsAuthenticated == true
+                ? principal.FindFirst(SecurityConstants.ClientIdClaimType)?.Value
+                  ?? principal.FindFirst(ClaimTypes.Name)?.Value
+                : null;
 
             if (string.IsNullOrEmpty(clientId))
             {
@@ -102,24 +93,24 @@ namespace SKERPAPI.Core.Filters
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "RBAC service call failed for client {MaskedClientId}.", MaskKey(clientId));
+                Log.Error(ex, "RBAC service call failed for client {ClientId}.", clientId);
                 SetResponse(actionContext, HttpStatusCode.ServiceUnavailable,
                     "Authorization service unavailable.");
                 return;
             }
 
-            if (!context.IsAuthenticated)
+            if (!context.IsRegistered)
             {
-                Log.Warning("Unauthorized access attempt by client {MaskedClientId}.", MaskKey(clientId));
-                SetResponse(actionContext, HttpStatusCode.Unauthorized, "Unauthorized.");
+                Log.Warning("Client {ClientId} is authenticated but not registered or disabled.", clientId);
+                SetResponse(actionContext, HttpStatusCode.Forbidden, "Forbidden. Client is not registered or is disabled.");
                 return;
             }
 
             if (!string.IsNullOrEmpty(Permission) && !context.HasPermission(Permission))
             {
                 Log.Warning(
-                    "Access denied. Client {MaskedClientId} lacks permission {Permission}.",
-                    MaskKey(clientId), Permission);
+                    "Access denied. Client {ClientId} lacks permission {Permission}.",
+                    clientId, Permission);
                 SetResponse(actionContext, HttpStatusCode.Forbidden,
                     $"Forbidden. Required permission: {Permission}");
                 return;
@@ -137,12 +128,6 @@ namespace SKERPAPI.Core.Filters
                 TraceId = Guid.NewGuid().ToString("N").Substring(0, 16)
             };
             ctx.Response = ctx.Request.CreateResponse(status, body);
-        }
-
-        private static string MaskKey(string key)
-        {
-            if (string.IsNullOrEmpty(key) || key.Length <= 8) return "***";
-            return key.Substring(0, 4) + "****" + key.Substring(key.Length - 4);
         }
     }
 }

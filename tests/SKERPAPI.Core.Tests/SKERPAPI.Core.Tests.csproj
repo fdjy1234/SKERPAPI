@@ -31,4 +31,9 @@
     <ProjectReference Include="..\..\src\SKERPAPI.Core\SKERPAPI.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\TestRbacDatabase.cs" Link="Shared\TestRbacDatabase.cs" />
+    <Reference Include="System.Data" />
+  </ItemGroup>
+
 </Project>

@@ -14,7 +14,7 @@ namespace SKERPAPI.Core.Tests.Security
         public void SecurityConstants_AllAppSettingsKeys_AreNotNullOrEmpty()
         {
             // 確保所有設定 Key 都有值
-            Assert.IsFalse(string.IsNullOrEmpty(SecurityConstants.AppSettingsApiKeysKey));
+            Assert.IsFalse(string.IsNullOrEmpty(SecurityConstants.RbacConnectionStringName));
             Assert.IsFalse(string.IsNullOrEmpty(SecurityConstants.AppSettingsJwtIssuerKey));
             Assert.IsFalse(string.IsNullOrEmpty(SecurityConstants.AppSettingsJwtAudienceKey));
             Assert.IsFalse(string.IsNullOrEmpty(SecurityConstants.AppSettingsJwtSecretKey));

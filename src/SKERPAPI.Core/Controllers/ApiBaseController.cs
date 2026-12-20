@@ -19,7 +19,7 @@ namespace SKERPAPI.Core.Controllers
     ///   - SecurityHeaders：安全回應標頭
     ///
     /// 認證由 OWIN Pipeline Middleware 處理 (ApiKeyAuth / JwtBearer / mTLS)。
-    /// 授權可在 Controller/Action 上加入 [PermissionAuthorize("xxx")] 或 [RbacAuthorize(Permission = ...)] Attribute。
+    /// 授權可在 Controller/Action 上加入 [RbacAuthorize(Permission = ...)] Attribute。
     /// </remarks>
     [Filters.RateLimit(MaxRequestsPerMinute = 100)]
     [Filters.AuditLog]

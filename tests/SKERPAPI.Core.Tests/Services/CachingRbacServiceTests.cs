@@ -13,12 +13,12 @@ namespace SKERPAPI.Core.Tests.Services
     [TestClass]
     public class CachingRbacServiceTests
     {
-        private static RbacContext MakeContext(string apiKey = "key-1") =>
+        private static RbacContext MakeContext(string clientId) =>
             new RbacContext
             {
-                IsAuthenticated = true,
-                ApiKey = apiKey,
-                Permissions = new System.Collections.Generic.List<string> { "aoi:status:read" }
+                IsRegistered = true,
+                ClientId = clientId,
+                Permissions = new System.Collections.Generic.List<string> { "aoi:status:query" }
             };
 
         // 每個測試用獨立的 MemoryCache 避免跨測試污染
@@ -32,15 +32,15 @@ namespace SKERPAPI.Core.Tests.Services
         public async Task CallsInnerService_WhenCacheEmpty()
         {
             var innerMock = new Mock<IRbacService>();
-            innerMock.Setup(s => s.ResolveAsync("key-1", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(MakeContext("key-1"));
+            innerMock.Setup(s => s.ResolveAsync("client-1", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(MakeContext("client-1"));
 
             var sut = new CachingRbacService(innerMock.Object, TimeSpan.FromMinutes(5), NewCache());
 
-            var result = await sut.ResolveAsync("key-1", CancellationToken.None);
+            var result = await sut.ResolveAsync("client-1", CancellationToken.None);
 
-            Assert.IsTrue(result.IsAuthenticated);
-            innerMock.Verify(s => s.ResolveAsync("key-1", It.IsAny<CancellationToken>()), Times.Once);
+            Assert.IsTrue(result.IsRegistered);
+            innerMock.Verify(s => s.ResolveAsync("client-1", It.IsAny<CancellationToken>()), Times.Once);
         }
 
         // ---------------------------------------------------------------
@@ -50,16 +50,16 @@ namespace SKERPAPI.Core.Tests.Services
         public async Task ReturnsCachedResult_OnSecondCallWithSameKey()
         {
             var innerMock = new Mock<IRbacService>();
-            innerMock.Setup(s => s.ResolveAsync("key-2", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(MakeContext("key-2"));
+            innerMock.Setup(s => s.ResolveAsync("client-2", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(MakeContext("client-2"));
 
             var sut = new CachingRbacService(innerMock.Object, TimeSpan.FromMinutes(5), NewCache());
 
-            var first = await sut.ResolveAsync("key-2", CancellationToken.None);
-            var second = await sut.ResolveAsync("key-2", CancellationToken.None);
+            var first = await sut.ResolveAsync("client-2", CancellationToken.None);
+            var second = await sut.ResolveAsync("client-2", CancellationToken.None);
 
             Assert.AreEqual(first, second, "Should return same cached instance.");
-            innerMock.Verify(s => s.ResolveAsync("key-2", It.IsAny<CancellationToken>()), Times.Once);
+            innerMock.Verify(s => s.ResolveAsync("client-2", It.IsAny<CancellationToken>()), Times.Once);
         }
 
         // ---------------------------------------------------------------
@@ -69,8 +69,8 @@ namespace SKERPAPI.Core.Tests.Services
         public async Task CallsInnerAgain_AfterCacheExpiry()
         {
             var innerMock = new Mock<IRbacService>();
-            innerMock.Setup(s => s.ResolveAsync("key-3", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(MakeContext("key-3"));
+            innerMock.Setup(s => s.ResolveAsync("client-3", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(MakeContext("client-3"));
 
             // TTL = 50ms，確保快取快速過期
             var sut = new CachingRbacService(
@@ -78,14 +78,14 @@ namespace SKERPAPI.Core.Tests.Services
                 TimeSpan.FromMilliseconds(50),
                 NewCache());
 
-            await sut.ResolveAsync("key-3", CancellationToken.None);
+            await sut.ResolveAsync("client-3", CancellationToken.None);
 
             // 等待快取過期
             await Task.Delay(200);
 
-            await sut.ResolveAsync("key-3", CancellationToken.None);
+            await sut.ResolveAsync("client-3", CancellationToken.None);
 
-            innerMock.Verify(s => s.ResolveAsync("key-3", It.IsAny<CancellationToken>()), Times.Exactly(2));
+            innerMock.Verify(s => s.ResolveAsync("client-3", It.IsAny<CancellationToken>()), Times.Exactly(2));
         }
     }
 }

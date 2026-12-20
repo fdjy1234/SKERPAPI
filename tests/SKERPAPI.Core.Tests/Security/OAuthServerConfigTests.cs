@@ -1,4 +1,8 @@
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
+using SKERPAPI.Core.Interfaces;
 using SKERPAPI.Core.Security.Authentication;
 
 namespace SKERPAPI.Core.Tests.Security
@@ -9,28 +13,31 @@ namespace SKERPAPI.Core.Tests.Security
     [TestClass]
     public class OAuthServerConfigTests
     {
-        private const string MultiKeys = "client-aoi:key123,client-car:key456";
-
-        private static ApiKeyValidationResult Validate(string secret)
-            => ApiKeyAuthMiddleware.ValidateApiKey(secret, MultiKeys, null, false);
-
-        [TestMethod]
-        public void IsValidClient_MatchingIdAndSecret_ReturnsTrue()
+        private static Task<bool> IsValidClient(string clientId, string secret)
         {
-            Assert.IsTrue(SkerpApiOAuthProvider.IsValidClient("client-aoi", "key123", Validate));
+            var store = new Mock<IApiKeyStore>();
+            store.Setup(s => s.FindClientIdAsync("key123", It.IsAny<CancellationToken>())).ReturnsAsync("client-aoi");
+            store.Setup(s => s.FindClientIdAsync("key456", It.IsAny<CancellationToken>())).ReturnsAsync("client-car");
+            return new SkerpApiOAuthProvider(store.Object).IsValidClientAsync(clientId, secret);
         }
 
         [TestMethod]
-        public void IsValidClient_SecretOfAnotherClient_ReturnsFalse()
+        public async Task IsValidClient_MatchingIdAndSecret_ReturnsTrue()
+        {
+            Assert.IsTrue(await IsValidClient("client-aoi", "key123"));
+        }
+
+        [TestMethod]
+        public async Task IsValidClient_SecretOfAnotherClient_ReturnsFalse()
         {
             // 不可用 client-car 的金鑰冒充 client-aoi
-            Assert.IsFalse(SkerpApiOAuthProvider.IsValidClient("client-aoi", "key456", Validate));
+            Assert.IsFalse(await IsValidClient("client-aoi", "key456"));
         }
 
         [TestMethod]
-        public void IsValidClient_WrongSecret_ReturnsFalse()
+        public async Task IsValidClient_WrongSecret_ReturnsFalse()
         {
-            Assert.IsFalse(SkerpApiOAuthProvider.IsValidClient("client-aoi", "nope", Validate));
+            Assert.IsFalse(await IsValidClient("client-aoi", "nope"));
         }
 
         [TestMethod]
@@ -38,10 +45,10 @@ namespace SKERPAPI.Core.Tests.Security
         [DataRow("", "key123")]
         [DataRow("client-aoi", null)]
         [DataRow("client-aoi", "")]
-        public void IsValidClient_MissingCredentials_ReturnsFalse(string clientId, string secret)
+        public async Task IsValidClient_MissingCredentials_ReturnsFalse(string clientId, string secret)
         {
             // Gap O-6：匿名用戶端不可通過
-            Assert.IsFalse(SkerpApiOAuthProvider.IsValidClient(clientId, secret, Validate));
+            Assert.IsFalse(await IsValidClient(clientId, secret));
         }
 
         [TestMethod]

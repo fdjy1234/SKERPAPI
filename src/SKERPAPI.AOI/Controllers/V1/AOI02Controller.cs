@@ -19,7 +19,7 @@ namespace SKERPAPI.AOI.Controllers.V1
         /// 取得 AOI 設備清單
         /// </summary>
         [HttpGet, Route("devices")]
-        [RbacAuthorize(Permission = RbacPermissions.Aoi.DeviceRead)]
+        [RbacAuthorize(Permission = RbacPermissions.Aoi.DeviceQuery)]
         public IHttpActionResult GetDevices()
         {
             var devices = new List<object>
@@ -35,7 +35,7 @@ namespace SKERPAPI.AOI.Controllers.V1
         /// 取得單一 AOI 設備資訊
         /// </summary>
         [HttpGet, Route("devices/{id}")]
-        [RbacAuthorize(Permission = RbacPermissions.Aoi.DeviceRead)]
+        [RbacAuthorize(Permission = RbacPermissions.Aoi.DeviceQuery)]
         public IHttpActionResult GetDevice(string id)
         {
             if (string.IsNullOrEmpty(id))

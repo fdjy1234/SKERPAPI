@@ -19,7 +19,7 @@ namespace SKERPAPI.CAR.Controllers.V1
         /// 取得維修紀錄
         /// </summary>
         [HttpGet, Route("maintenance/{carId}")]
-        [RbacAuthorize(Permission = RbacPermissions.Car.MaintenanceRead)]
+        [RbacAuthorize(Permission = RbacPermissions.Car.MaintenanceQuery)]
         public IHttpActionResult GetMaintenanceRecords(string carId)
         {
             var records = new List<object>

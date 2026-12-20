@@ -174,27 +174,14 @@ graph LR
   - Layer 2: Web API `[EnableCors]` / `[DisableCors]` 做 Controller/Action 精細控制
 
 ### ADR-008: 可插拔授權架構 (IAuthorizationProvider)
-* **決策**: 授權層以 `IAuthorizationProvider` 介面抽象，透過 Autofac DI 切換實作：
-  - 開發環境: `ConfigBasedAuthProvider`（全部放行）
-  - 正式環境: `DbRbacAuthProvider`（查詢 User-Role-Permission DB）
-  - 未來擴充: `ActiveDirectoryAuthProvider`（對接 AD/LDAP）
+* **狀態**: 已由 ADR-015 取代，相關程式已移除。
 
 ### ADR-011: RBAC 服務客戶端（IRbacService + CachingDecorator）
-* **決策**: 採用 Decorator 模式實作 RBAC 服務呼叫。`RbacServiceClient` 負責對外部 RBAC API HTTP 呼叫；`CachingRbacService` 在其外部加入記憶體快取層，降低對 RBAC API 的頻繁呼叫。
-  - 快取 TTL 可透過 `RbacCacheTtlMinutes` 設定（預設 5 分鐘）
-  - `RbacApiBaseUrl` / `RbacApiTimeoutSeconds` 設定於 Web.config
-  - 兩層透過 Autofac Named Registration (`rbacClient`) 串接
+* **狀態**: 外部 RBAC API 已由 ADR-015 的 SQL Server 資料庫取代；`CachingRbacService` 快取 Decorator 保留。
 
-### ADR-012: Layer 2 RBAC 身份識別優先順序（Fix-2）
-* **背景**: `RbacAuthorizeAttribute`（Layer 2）原本僅讀取 `X-Api-Key` Header，完全忽略 OWIN Layer 1 設定的 `ClaimsPrincipal`，導致 OAuth 2.0 Bearer Token 及 mTLS 用戶端在通過 Layer 1 認證後，仍被 Layer 2 以 401 拒絕。
-* **決策**: 修改 `RbacAuthorizeAttribute.OnActionExecutingAsync` 以 **ClaimsPrincipal 優先** 策略解析 `clientId`：
-  1. 先讀 `ClaimsPrincipal.FindFirst("client_id")` — OAuth Bearer / mTLS 的主要身份識別
-  2. Fallback `ClaimsPrincipal.FindFirst(ClaimTypes.Name)` — 備用 Name Claim
-  3. 再 Fallback `X-Api-Key` Header — 向後相容舊版 API Key 用戶端
-  4. 三者均為空 → 401 Unauthorized
-* **影響**: `RbacServiceClient.ResolveAsync(clientId, ...)` 的參數語意從「API Key 字串」擴展為「客戶端識別碼」（可以是 clientId、cert Subject DN、或 API Key）。RBAC 後端需能以相同查詢介面處理三種身份形式。
-* **取捨**: mTLS 用戶端的 `clientId` 為憑證完整 Subject DN（例如 `CN=Robot01,O=Corp`），RBAC 後端需對此格式進行正規化或白名單比對（見 Gap M-5）。
-* **TDD 驗證**: 測試案例 Test 6（OAuth）與 Test 7（mTLS）在實作前為 RED，實作後為 GREEN；Test 8 為迴歸測試確保匿名請求仍返回 401。
+### ADR-012: Layer 2 RBAC 身份識別（Fix-2）
+* **決策**: `RbacAuthorizeAttribute` 只使用 OWIN 認證層確認過的 `ClaimsPrincipal`：先讀 `client_id` Claim，再讀 Name Claim；未認證 → 401。
+* **變更**: 原本會回退讀取 `X-Api-Key` Header，已由 ADR-015 移除，避免信任未經認證的值。
 
 ### ADR-009: OAuth2 過渡策略
 * **決策**: 當前階段使用 `OAuthAuthorizationServerMiddleware` 自建 Token 端點 (`/api/token`)。
@@ -211,12 +198,11 @@ graph LR
 ### ADR-013: 認證層 Fail-Closed 預設值（Phase 1 安全修補）
 * **背景**: 2026-04-29 認證評估報告指出 A-1（未設定金鑰即全放行）、O-1（password grant 無驗證）、O-6（匿名 client）、A-5（非常數時間比對）等高風險項目。另發現 `client_credentials` 未檢查 `client_id` 與 `client_secret` 是否對應，可用 A 的金鑰取得 B 身分的 Token。
 * **決策**: 所有認證路徑採 **Fail-Closed**（設定缺漏時拒絕）：
-  1. `ApiKeyAuthMiddleware`：未設定金鑰時拒絕；僅在 `Security:AllowDevApiKey=true` 明確啟用時才接受 `dev-client`，且已設定金鑰時此旗標無效。
-  2. 金鑰比對改用 `FixedTimeEquals`（常數時間）。
+  1. `ApiKeyAuthMiddleware`：金鑰必須登記於資料庫才接受（見 ADR-015）。
+  2. 以金鑰的 SHA-256 雜湊查詢，不比對明文。
   3. OAuth `client_credentials`：`client_secret` 解析出的 clientId 必須等於請求的 `client_id`；缺少任一欄位回傳 `invalid_client`。
   4. OAuth `password` grant：預設回傳 `unsupported_grant_type`，需同時覆寫 `ValidateUserCredentials` 且設定 `Security:OAuthPasswordGrantEnabled=true` 才啟用。
-* **可測試性**: `ValidateApiKey` 新增純函式多載（設定值以參數注入），`IsValidClient` 可注入驗證委派，皆不依賴 `ConfigurationManager`。
-* **影響**: 本機開發不再「不設定就能跑」，需設定 `Security:ApiKeys` 或 `Security:AllowDevApiKey=true`。
+* **影響**: 本機開發需先建立資料庫與金鑰（見開發手冊 3.3）。
 
 ### ADR-014: mTLS 正規化與 OWIN 認證失敗速率限制（Phase 2 安全強化）
 * **背景**: 2026-04-29 認證評估報告指出 M-5（mTLS 直接將完整 Subject DN 當作 `client_id`，與 RBAC clientId 格式不一致）、M-4（`X509RevocationMode.Online` 在無外網工廠隔離環境會失敗），以及 A-4（OWIN 認證閘門缺少防暴力破解的速率限制）。
@@ -227,13 +213,30 @@ graph LR
   4. **Token 端點限流（2026-12-20 補強）**：`/api/token` 由 OAuth Server 直接回應，不經過認證閘門，故新增 `TokenEndpointRateLimitMiddleware` 置於 OAuth Server 之前，與閘門共用同一個 `AuthFailureRateLimiter`。
 * **可測試性**: `ExtractCommonName`、`ParseRevocationMode` 與 `ValidateCertificate(cert, revocationMode, trustedIssuers)` 皆為純函式；`AuthFailureRateLimiter` 支援注入虛擬時鐘 (`Func<DateTimeOffset>`)。
 
+### ADR-015: RBAC 與 API 金鑰改由 SQL Server 資料庫提供
+* **決策**: 用戶端、API 金鑰、角色與權限存於 SQL Server，由 `SqlRbacStore`（Dapper）讀取。模型為 用戶端 → 角色 → 權限。
+  1. 授權只留一條路徑：`[RbacAuthorize]` → `IRbacService`。移除外部 RBAC API 客戶端、`[PermissionAuthorize]` 與 `IAuthorizationProvider`。
+  2. 資料庫只存金鑰的 SHA-256 雜湊。金鑰為 256 位元隨機值，不需要慢速雜湊。一個用戶端可有多把金鑰，以便輪替。
+  3. 權限快取 `RbacCacheTtlSeconds`（預設 60 秒），權限異動最多延遲此時間生效。API 金鑰不快取，停用立即生效。
+  4. 資料庫無法使用時回應 503，不放行，也不計入認證失敗次數。
+  5. 已認證但未登記或已停用的用戶端回應 403。
+* **影響**: 已發出的 Bearer Token 不會撤銷，但用戶端停用後，其 Token 會在快取到期後得到 403。
+* **mTLS 注意事項**: 憑證的 CN 會成為 `client_id`。`Security:MtlsTrustedIssuers` 留空時，任何受 Windows 信任的 CA 所簽發、CN 相同的憑證都能冒用該用戶端，正式環境必須設定。
+
+```mermaid
+erDiagram
+    ApiClient ||--o{ ApiClientKey : has
+    ApiClient ||--o{ ClientRole : assigned
+    Role ||--o{ ClientRole : assigned
+    Role ||--o{ RolePermission : grants
+    Permission ||--o{ RolePermission : granted
+```
+
 ---
 
 ## 4. 安全架構
 
 ### 4.1 OWIN 認證管線
-
-> **Fix-2 更新**：RbacAuthorizeAttribute（Layer 2）現已優先讀取 OWIN Layer 1 設定的 `ClaimsPrincipal`，再向後相容地回退至 `X-Api-Key` Header。
 
 ```mermaid
 sequenceDiagram
@@ -251,11 +254,11 @@ sequenceDiagram
     IIS->>CORS: CORS Preflight / Headers
     CORS->>mTLS: Extract Client Cert → set ClaimsPrincipal(client_id=CN or SubjectDN)
     mTLS->>OAuth: Validate Bearer → set ClaimsPrincipal(client_id=clientId)
-    OAuth->>AK: Validate X-Api-Key → set ClaimsPrincipal(client_id=key)
+    OAuth->>AK: Validate X-Api-Key (SQL Server) → set ClaimsPrincipal(client_id=ClientId)
     Note over mTLS,AK: Layer 1 被動式認證：三種方式至少一種設定 ClaimsPrincipal
     AK->>Gate: IsAuthenticated?
     Gate->>RbacFilter: ClaimsPrincipal 已設定
-    Note over RbacFilter: Fix-2: 優先讀 ClaimsPrincipal.client_id<br/>→ Fallback ClaimTypes.Name<br/>→ Fallback X-Api-Key Header<br/>→ 均無 = 401
+    Note over RbacFilter: 讀 ClaimsPrincipal.client_id<br/>→ Fallback ClaimTypes.Name<br/>→ 均無 = 401
     RbacFilter->>RbacFilter: IRbacService.ResolveAsync(clientId)
     RbacFilter->>Ctrl: HasPermission? → 允許 or 403
     Ctrl-->>C: ApiResponse
@@ -271,21 +274,19 @@ sequenceDiagram
 
 ### 4.3 授權架構 (RBAC)
 
-> **Fix-2 更新**：`RbacAuthorizeAttribute` 身份識別優先順序已更新，現在支援三種 Layer 1 認證方式。
-
 ```mermaid
 graph TB
     subgraph "Layer 1: OWIN 認證（身份識別）"
         mTLS_MW["ClientCertificateAuthMiddleware<br/>client_id = CN (fallback SubjectDN)"]
         OAuth_MW["OAuthBearerMiddleware<br/>client_id = token.clientId"]
-        ApiKey_MW["ApiKeyAuthMiddleware<br/>client_id = apiKey"]
+        ApiKey_MW["ApiKeyAuthMiddleware<br/>client_id = ApiClientKey.ClientId"]
     end
 
-    subgraph "Layer 2: RBAC 授權（Fix-2 後）"
-        RbacAttr["RbacAuthorizeAttribute<br/>1. ClaimsPrincipal.client_id<br/>2. ClaimsPrincipal.Name<br/>3. X-Api-Key Header"]
+    subgraph "Layer 2: RBAC 授權"
+        RbacAttr["RbacAuthorizeAttribute<br/>1. ClaimsPrincipal.client_id<br/>2. ClaimsPrincipal.Name"]
         RbacSvc["IRbacService<br/>ResolveAsync(clientId)"]
-        Cache["CachingRbacService<br/>(TTL: 5 min)"]
-        Client["RbacServiceClient<br/>GET /api/rbac/keys/{clientId}"]
+        Cache["CachingRbacService<br/>(TTL: 60 秒)"]
+        Client["SqlRbacStore<br/>SQL Server"]
     end
 
     mTLS_MW -->|"ClaimsPrincipal"| RbacAttr
@@ -303,14 +304,13 @@ graph TB
     style ApiKey_MW fill:#16213e,color:#fff
 ```
 
-#### clientId 解析優先順序（Fix-2 實作後）
+#### clientId 解析優先順序
 
 | 優先順序 | 來源 | 適用認證方式 | Claim 類型 |
 |---|---|---|---|
 | 1 | `ClaimsPrincipal.FindFirst("client_id")` | OAuth Bearer、mTLS、API Key | `SecurityConstants.ClientIdClaimType` |
 | 2 | `ClaimsPrincipal.FindFirst(ClaimTypes.Name)` | 備用 Name Claim | `System.Security.Claims.ClaimTypes.Name` |
-| 3 | `X-Api-Key` Header | 舊版 API Key 向後相容 | HTTP Header |
-| 4 | 均無 | — | → **401 Unauthorized** |
+| 3 | 均無 | — | → **401 Unauthorized** |
 
 #### 權限代碼命名慣例
 ```
@@ -320,9 +320,10 @@ graph TB
 | 範例 | 意義 |
 |---|---|
 | `aoi:workorder:create` | AOI 模組 - 工單 - 建立 |
-| `car:vehicle:read` | CAR 模組 - 車輛 - 讀取 |
-| `admin:config:write` | 管理 - 設定 - 寫入 |
-| `aoi:*:read` | AOI 模組 - 所有資源 - 讀取 (萬用字元) |
+| `car:vehicle:query` | CAR 模組 - 車輛 - 查詢 |
+| `aoi:*:query` | AOI 模組 - 所有資源 - 查詢 (萬用字元) |
+
+action 統一使用：`query` / `create` / `update` / `delete` / `execute` / `export` / `import` / `print`。
 
 ### 4.4 CORS 雙層策略
 
@@ -360,7 +361,7 @@ sequenceDiagram
     participant SF as SecurityHeaders
     participant RL as RateLimit Filter
     participant AL as AuditLog Filter
-    participant AZ as PermissionAuthorize
+    participant AZ as RbacAuthorize
     participant MV as ModelValidation
     participant Ctrl as Controller
     participant Svc as Service
@@ -395,7 +396,7 @@ sequenceDiagram
 flowchart LR
     Scan["Assembly Scanning<br/>SKERPAPI.*"] --> Controllers["Register<br/>ApiControllers"]
     Scan --> Services["Register *Service<br/>AsImplementedInterfaces"]
-    Scan --> AuthZ["Register<br/>IAuthorizationProvider"]
+    Scan --> AuthZ["Register<br/>IRbacService"]
     Controllers --> Resolver["AutofacWebApi<br/>DependencyResolver"]
     Services --> Resolver
     AuthZ --> Resolver
@@ -407,7 +408,7 @@ flowchart LR
 | 生命週期 | 適用對象 | 說明 |
 |---|---|---|
 | `InstancePerRequest` | Service, Repository | 每個 HTTP 請求建立新實例 |
-| `SingleInstance` | Configuration, Logger, IAuthorizationProvider | 整個應用程式共用 |
+| `SingleInstance` | Configuration, Logger, IRbacService | 整個應用程式共用 |
 | `InstancePerDependency` | DTO, Factory | 每次注入都建立新實例 |
 
 ---
@@ -458,5 +459,6 @@ flowchart LR
 - [x] Phase 3: API Versioning (Asp.Versioning.WebApi 7.x)、RBAC 服務客戶端 (IRbacService + CachingDecorator)
 - [x] Phase 3.1 (2026-12): 安全修補第一階段 — Fail-Closed 認證預設值（ADR-013）
 - [x] Phase 3.2 (2026-12): 安全架構強化 — mTLS CN 正規化、撤銷模式可設定、認證失敗速率限制（ADR-014）
-- [ ] Phase 4: Entity Framework / Dapper、Redis 快取層、切換至外部 IdP (Azure AD / Keycloak)
+- [x] Phase 4.1 (2026-12): RBAC 與 API 金鑰改由 SQL Server 提供（ADR-015）
+- [ ] Phase 4: 業務資料存取層、Redis 快取層、切換至外部 IdP (Azure AD / Keycloak)
 - [ ] Phase 5: 籌備 .NET 6+ 遷移策略
