@@ -29,7 +29,7 @@ namespace SKERPAPI.Core.Security.Authentication
         {
         }
 
-        internal AuthenticationRequiredMiddleware(OwinMiddleware next, AuthFailureRateLimiter rateLimiter)
+        public AuthenticationRequiredMiddleware(OwinMiddleware next, AuthFailureRateLimiter rateLimiter)
             : base(next)
         {
             _rateLimiter = rateLimiter ?? AuthFailureRateLimiter.FromAppSettings();
@@ -55,22 +55,9 @@ namespace SKERPAPI.Core.Security.Authentication
                 }
             }
 
-            var clientIp = string.IsNullOrWhiteSpace(context.Request.RemoteIpAddress)
-                ? "unknown"
-                : context.Request.RemoteIpAddress;
-
-            if (_rateLimiter.IsBlocked(clientIp, out var retryAfter))
-            {
-                Log.Warning("AuthRequired: Rate limit exceeded for {Path} from {IP}. RetryAfter={RetryAfter}s",
-                    path, clientIp, retryAfter);
-
-                context.Response.StatusCode = 429;
-                context.Response.ContentType = "application/json";
-                context.Response.Headers.Set("Retry-After", retryAfter.ToString());
-                await context.Response.WriteAsync(
-                    "{\"success\":false,\"errorMessage\":\"Too many failed authentication attempts. Please retry later.\"}");
+            var clientIp = AuthRateLimitHelper.GetClientIp(context);
+            if (await AuthRateLimitHelper.TryRejectAsync(context, _rateLimiter, clientIp))
                 return;
-            }
 
             // 檢查是否已認證
             if (context.Authentication?.User?.Identity?.IsAuthenticated != true)
