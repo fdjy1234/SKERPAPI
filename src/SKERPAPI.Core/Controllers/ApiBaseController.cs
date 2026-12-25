@@ -14,7 +14,7 @@ namespace SKERPAPI.Core.Controllers
     /// </summary>
     /// <remarks>
     /// 已套用的 Attribute：
-    ///   - RateLimit：每分鐘 100 次限速
+    ///   - RateLimit：每個用戶端對每個 Controller 每分鐘 100 次
     ///   - AuditLog：操作審計日誌
     ///   - SecurityHeaders：安全回應標頭
     ///

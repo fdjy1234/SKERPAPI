@@ -1,8 +1,7 @@
-using System.Net.Http;
-using System.Web;
 using System.Web.Http.Controllers;
 using System.Web.Http.Filters;
 using Serilog;
+using SKERPAPI.Core.Security.Authentication;
 
 namespace SKERPAPI.Core.Filters
 {
@@ -16,7 +15,7 @@ namespace SKERPAPI.Core.Filters
             var request = actionContext.Request;
             var method = request.Method.Method;
             var url = request.RequestUri.AbsoluteUri;
-            var clientIp = GetClientIp(request);
+            var clientIp = AuthRateLimitHelper.GetClientIp(request);
 
             Log.Information("API CALL START: [{Method}] {Url} from {ClientIp}", method, url, clientIp);
         }
@@ -25,15 +24,6 @@ namespace SKERPAPI.Core.Filters
         {
             var responseStatus = actionExecutedContext.Response?.StatusCode.ToString() ?? "EXCEPTION";
             Log.Information("API CALL END: Status={Status}", responseStatus);
-        }
-
-        private static string GetClientIp(HttpRequestMessage request)
-        {
-            if (request.Properties.ContainsKey("MS_HttpContext"))
-            {
-                return ((HttpContextWrapper)request.Properties["MS_HttpContext"]).Request.UserHostAddress;
-            }
-            return "UNKNOWN";
         }
     }
 }
