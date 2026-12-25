@@ -22,10 +22,13 @@ $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
     if (-not $NoBuild) {
-        $buildArgs = @('build', 'SKERPAPI.sln', '--nologo', '-c', $Configuration, '-m:1', '-nodeReuse:false', '-p:UseSharedCompilation=false')
-        if ($NoRestore) { $buildArgs += '--no-restore' }
-        dotnet @buildArgs
-        if ($LASTEXITCODE -ne 0) { throw "Build failed." }
+        # 管理網頁不在主方案內，需另外建置，否則下方 --no-build 找不到它的測試
+        foreach ($solution in 'SKERPAPI.sln', 'src/SKERPAPI.Admin/SKERPAPI.Admin.slnx') {
+            $buildArgs = @('build', $solution, '--nologo', '-c', $Configuration, '-m:1', '-nodeReuse:false', '-p:UseSharedCompilation=false')
+            if ($NoRestore) { $buildArgs += '--no-restore' }
+            dotnet @buildArgs
+            if ($LASTEXITCODE -ne 0) { throw "Build failed: $solution" }
+        }
     }
 
     $projects = Get-ChildItem -Path tests -Recurse -Filter *.Tests.csproj | Sort-Object Name
