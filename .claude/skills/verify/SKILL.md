@@ -32,7 +32,7 @@ Copy `src/SKERPAPI.Host/Web.config` and `Global.asax` to `OUT\site`, then point 
 ## Gotchas
 
 - Role and permission changes take up to 60 s to reach the API. Use a fresh client to skip the wait.
-- The 100-request limit is shared by every caller of a module, so earlier calls skew later ones. It clears after 60 s idle.
+- The 100-request limit is per client and controller, in a fixed 60 s window from the first call.
 - 20 failed logins in 60 s block the IP. Test this on a separate site instance.
 - API logs go to `App_Data\logs` under the directory that started IIS Express, not under the site.
 

@@ -35,6 +35,10 @@ namespace SKERPAPI.E2E.Tests
             _db.AddKey("client-aoi", "aoi-key");
             _db.AddClient("client-revoked", true, "AOI_Operator");
             _db.AddKey("client-revoked", "revoked-key");
+            _db.AddClient("client-busy", true, "AOI_Operator");
+            _db.AddKey("client-busy", "busy-key");
+            _db.AddClient("client-quiet", true, "AOI_Operator");
+            _db.AddKey("client-quiet", "quiet-key");
 
             // 確保模組 Assembly 已載入（IIS 會自動載入 bin 內所有 DLL）
             GC.KeepAlive(new SKERPAPI.AOI.AOIModuleInitializer());
@@ -81,6 +85,18 @@ namespace SKERPAPI.E2E.Tests
 
             Assert.AreEqual(401, (await Get(AoiStatus, "X-Api-Key", "revoked-key")).Status);
             Assert.AreEqual(403, (await Get(AoiStatus, "Authorization", bearer)).Status);
+        }
+
+        [TestMethod]
+        public async Task RateLimit_IsPerClientAndPerController()
+        {
+            const string devices = "/webapi/aoi/v1/aoi02/devices";
+            for (var i = 0; i < 100; i++)
+                Assert.AreEqual(200, (await Get(devices, "X-Api-Key", "busy-key")).Status, $"request {i + 1}");
+
+            Assert.AreEqual(429, (await Get(devices, "X-Api-Key", "busy-key")).Status);
+            Assert.AreEqual(200, (await Get(AoiStatus, "X-Api-Key", "busy-key")).Status);
+            Assert.AreEqual(200, (await Get(devices, "X-Api-Key", "quiet-key")).Status);
         }
 
         private static async Task<string> GetBearerToken(string clientId, string secret)

@@ -522,7 +522,7 @@ namespace SKERPAPI.AOI.Controllers.V1
 | **Layer 2 授權** | **`RbacAuthorizeAttribute`** | **Web API Filter** | **讀取 ClaimsPrincipal 的 client_id，比對資料庫中的權限** |
 | RBAC 服務 | `CachingRbacService` + `SqlRbacStore` | Service Layer | 讀取 SQL Server，權限快取 60 秒 |
 | 資料庫故障 | `RbacStoreUnavailableMiddleware` | OWIN MW | 認證期間資料庫無法使用時回應 503 |
-| 限速 | `RateLimitAttribute` | Web API Filter | 預設 100 次/分鐘 |
+| 限速 | `RateLimitAttribute` | Web API Filter | 每個 `client_id` 對每個 Controller 每分鐘 100 次，超過回傳 429 + Retry-After；計數存在單一程序的記憶體中 |
 | 審計日誌 | `AuditLogAttribute` | Web API Filter | API 呼叫生命週期 |
 | 安全標頭 | `SecurityHeadersAttribute` | Web API Filter | XSS/Clickjacking 防護 |
 | ModelState 驗證 | `ModelValidationFilter` | Web API Filter | 自動驗證模型 |

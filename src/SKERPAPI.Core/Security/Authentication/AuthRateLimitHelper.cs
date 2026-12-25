@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Threading.Tasks;
 using Microsoft.Owin;
 using Serilog;
@@ -14,6 +15,16 @@ namespace SKERPAPI.Core.Security.Authentication
             return string.IsNullOrWhiteSpace(context.Request.RemoteIpAddress)
                 ? "unknown"
                 : context.Request.RemoteIpAddress;
+        }
+
+        /// <summary>
+        /// 取得 Web API 請求的來源 IP（Web API 由 OWIN 承載，沒有 HttpContext）。
+        /// </summary>
+        public static string GetClientIp(HttpRequestMessage request)
+        {
+            return request.Properties.TryGetValue("MS_OwinContext", out var value) && value is IOwinContext context
+                ? GetClientIp(context)
+                : "unknown";
         }
 
         /// <summary>
