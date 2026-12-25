@@ -86,6 +86,18 @@ public class AdminRepositoryTests
     }
 
     [TestMethod]
+    public async Task IssueKey_MissingExpiryIsRejected()
+    {
+        // 留空不可被當成 0（不過期）
+        await _repo.CreateClientAsync(Actor, "c1", "name");
+
+        await ThrowsAsync<ArgumentException>(() =>
+            _repo.IssueKeyAsync(Actor, "c1", "default", null));
+
+        Assert.AreEqual(0, (await _repo.ListKeysAsync("c1")).Count);
+    }
+
+    [TestMethod]
     public async Task DeleteRole_InUseIsRejected()
     {
         await _repo.CreateClientAsync(Actor, "c1", "name");
@@ -123,6 +135,20 @@ public class AdminRepositoryTests
 
         var after = (await _repo.ListRolesAsync()).Single(r => r.RoleId == "AOI_Operator").Permissions.Count;
         Assert.AreEqual(before, after);
+    }
+
+    [TestMethod]
+    public async Task SetRolePermissions_DeletedPermissionIsRejectedAndRollsBack()
+    {
+        // 頁面開啟後，權限被其他管理員刪除
+        var before = (await _repo.ListRolesAsync()).Single(r => r.RoleId == "AOI_Operator").Permissions.ToList();
+
+        var ex = await ThrowsAsync<KeyNotFoundException>(() =>
+            _repo.SetRolePermissionsAsync(Actor, "AOI_Operator", new[] { "aoi:status:query", "aoi:gone:query" }));
+
+        StringAssert.Contains(ex.Message, "aoi:gone:query");
+        var after = (await _repo.ListRolesAsync()).Single(r => r.RoleId == "AOI_Operator").Permissions.ToList();
+        CollectionAssert.AreEqual(before, after);
     }
 
     [TestMethod]

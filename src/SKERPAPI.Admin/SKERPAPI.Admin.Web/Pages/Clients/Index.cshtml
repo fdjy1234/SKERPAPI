@@ -54,7 +54,7 @@
         <form method="post" asp-page-handler="IssueKey">
             <input type="hidden" name="clientId" value="@Model.ClientId" />
             <input type="text" name="keyName" placeholder="金鑰名稱，例如 2027 輪替" required maxlength="100" value="default" />
-            <input type="number" name="expiryDays" min="0" max="3650" value="0" title="0 = 不過期" />
+            <input type="number" name="expiryDays" min="0" max="3650" value="0" required title="0 = 不過期" />
             <span class="muted">到期天數（0 = 不過期）</span>
             <button type="submit">發出金鑰</button>
         </form>

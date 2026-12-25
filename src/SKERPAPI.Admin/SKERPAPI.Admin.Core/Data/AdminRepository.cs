@@ -14,6 +14,7 @@ public sealed class AdminRepository
 {
     private const int SqlErrorDuplicateKey = 2627;
     private const int SqlErrorUniqueIndex = 2601;
+    private const int SqlErrorForeignKey = 547;
 
     private readonly string _connectionString;
 
@@ -94,21 +95,24 @@ IF NOT EXISTS (SELECT 1 FROM dbo.ClientRole WHERE ClientId = @clientId AND RoleI
     // ───── Keys ─────
 
     /// <summary>發出新金鑰。唯一回傳明文金鑰的方法；呼叫端須只顯示一次。</summary>
-    public async Task<string> IssueKeyAsync(string actor, string clientId, string keyName, int expiryDays)
+    public async Task<string> IssueKeyAsync(string actor, string clientId, string keyName, int? expiryDays)
     {
         RequireName(keyName, nameof(keyName));
-        if (!RbacValidator.IsValidExpiryDays(expiryDays))
+        // 留空或非數字不可視為 0，否則會發出永不過期的金鑰
+        if (expiryDays is not { } days)
+            throw new ArgumentException("請填寫到期天數（0 = 不過期）");
+        if (!RbacValidator.IsValidExpiryDays(days))
             throw new ArgumentOutOfRangeException(nameof(expiryDays), "到期天數須介於 0 與 3650 之間");
 
         var generated = ApiKeyGenerator.Generate();
-        await WriteAsync(actor, "IssueKey", "ApiKey", clientId, $"名稱：{keyName}；到期天數：{(expiryDays == 0 ? "不過期" : expiryDays.ToString())}", async (connection, tx) =>
+        await WriteAsync(actor, "IssueKey", "ApiKey", clientId, $"名稱：{keyName}；到期天數：{(days == 0 ? "不過期" : days.ToString())}", async (connection, tx) =>
         {
             var rows = await connection.ExecuteAsync(@"
 INSERT INTO dbo.ApiClientKey (ClientId, KeyHash, KeyName, ExpiresAt)
 SELECT c.ClientId, @hash, @keyName,
        CASE WHEN @days = 0 THEN NULL ELSE DATEADD(DAY, @days, SYSUTCDATETIME()) END
 FROM dbo.ApiClient c WHERE c.ClientId = @clientId;",
-                new { clientId, hash = generated.KeyHash, keyName, days = expiryDays }, tx);
+                new { clientId, hash = generated.KeyHash, keyName, days }, tx);
             RequireFound(rows, $"用戶端 '{clientId}' 不存在");
         });
         return generated.PlainKey;
@@ -202,9 +206,16 @@ SELECT RoleId, PermissionCode FROM dbo.RolePermission ORDER BY RoleId, Permissio
             await connection.ExecuteAsync("DELETE FROM dbo.RolePermission WHERE RoleId = @roleId;", new { roleId }, tx);
             foreach (var code in distinct)
             {
-                await connection.ExecuteAsync(
-                    "INSERT INTO dbo.RolePermission (RoleId, PermissionCode) VALUES (@roleId, @code);",
-                    new { roleId, code }, tx);
+                try
+                {
+                    await connection.ExecuteAsync(
+                        "INSERT INTO dbo.RolePermission (RoleId, PermissionCode) VALUES (@roleId, @code);",
+                        new { roleId, code }, tx);
+                }
+                catch (SqlException ex) when (ex.Number == SqlErrorForeignKey)
+                {
+                    throw new KeyNotFoundException($"權限 '{code}' 不存在，可能已被刪除。角色權限未變更，請重新勾選後再儲存");
+                }
             }
         });
 

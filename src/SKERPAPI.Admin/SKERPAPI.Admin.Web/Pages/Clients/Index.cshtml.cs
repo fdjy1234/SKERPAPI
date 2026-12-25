@@ -40,7 +40,7 @@ public sealed class IndexModel : AdminPageModel
         return RedirectToPage(new { clientId });
     }
 
-    public async Task<IActionResult> OnPostIssueKeyAsync(string clientId, string keyName, int expiryDays)
+    public async Task<IActionResult> OnPostIssueKeyAsync(string clientId, string keyName, int? expiryDays)
     {
         try
         {
