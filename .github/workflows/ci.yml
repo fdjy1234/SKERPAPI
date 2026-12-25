@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: windows-2022   # net48 與 LocalDB
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # 資料庫測試在連不上 SQL Server 時只會標示為未執行，因此先確認 LocalDB 可用
+      - name: Verify LocalDB and database scripts
+        shell: pwsh
+        run: ./scripts/init-rbac-db.ps1
+
+      - name: Build and test
+        shell: pwsh
+        run: ./scripts/test.ps1

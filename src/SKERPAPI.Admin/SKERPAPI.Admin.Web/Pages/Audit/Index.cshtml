@@ -1,0 +1,20 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "稽核紀錄";
+}
+<h1>稽核紀錄（最近 200 筆）</h1>
+<table>
+    <tr><th>時間（UTC）</th><th>操作者</th><th>動作</th><th>類型</th><th>對象</th><th>摘要</th></tr>
+    @foreach (var a in Model.Rows)
+    {
+        <tr>
+            <td>@a.OccurredAt.ToString("yyyy-MM-dd HH:mm:ss")</td>
+            <td>@a.Actor</td>
+            <td>@a.Action</td>
+            <td>@a.TargetType</td>
+            <td>@a.TargetId</td>
+            <td>@a.Detail</td>
+        </tr>
+    }
+</table>

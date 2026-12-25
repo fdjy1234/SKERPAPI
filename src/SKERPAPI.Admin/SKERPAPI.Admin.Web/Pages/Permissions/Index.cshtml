@@ -1,0 +1,39 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "權限";
+}
+<h1>權限</h1>
+<p class="muted">權限代碼格式為 module:resource:action，各段可用 *。權限代碼應與 RbacPermissions.cs 一致。</p>
+
+<table>
+    <tr><th>權限代碼</th><th>說明</th><th></th></tr>
+    @foreach (var p in Model.Permissions)
+    {
+        <tr>
+            <td><code>@p.PermissionCode</code></td>
+            <td>
+                <form method="post" asp-page-handler="Update" class="inline">
+                    <input type="hidden" name="permissionCode" value="@p.PermissionCode" />
+                    <input type="text" name="description" value="@p.Description" maxlength="200" />
+                    <button class="secondary" type="submit">儲存</button>
+                </form>
+            </td>
+            <td>
+                <form method="post" asp-page-handler="Delete" class="inline">
+                    <input type="hidden" name="permissionCode" value="@p.PermissionCode" />
+                    <button class="danger" type="submit">刪除</button>
+                </form>
+            </td>
+        </tr>
+    }
+</table>
+
+<div class="card">
+    <strong>新增權限</strong>
+    <form method="post" asp-page-handler="Create">
+        <input type="text" name="newPermissionCode" placeholder="例如 aoi:report:export" required maxlength="100" />
+        <input type="text" name="newDescription" placeholder="說明" maxlength="200" />
+        <button type="submit">新增</button>
+    </form>
+</div>

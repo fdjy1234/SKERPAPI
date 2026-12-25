@@ -1,0 +1,35 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "儀表板";
+}
+<h1>儀表板</h1>
+
+<div class="card">
+    用戶端：<strong>@Model.ClientCount</strong>（啟用中 <strong>@Model.EnabledClientCount</strong>）
+</div>
+
+<h2>30 天內到期的金鑰</h2>
+@if (Model.ExpiringKeys.Count == 0)
+{
+    <p class="muted">沒有即將到期的金鑰。</p>
+}
+else
+{
+    <table>
+        <tr><th>用戶端</th><th>金鑰名稱</th><th>到期時間（UTC）</th></tr>
+        @foreach (var key in Model.ExpiringKeys)
+        {
+            <tr><td>@key.ClientId</td><td>@key.KeyName</td><td>@key.ExpiresAt.ToString("yyyy-MM-dd HH:mm")</td></tr>
+        }
+    </table>
+}
+
+<h2>最近的變更</h2>
+<table>
+    <tr><th>時間（UTC）</th><th>操作者</th><th>動作</th><th>對象</th></tr>
+    @foreach (var a in Model.RecentAudit)
+    {
+        <tr><td>@a.OccurredAt.ToString("yyyy-MM-dd HH:mm:ss")</td><td>@a.Actor</td><td>@a.Action</td><td>@a.TargetType: @a.TargetId</td></tr>
+    }
+</table>

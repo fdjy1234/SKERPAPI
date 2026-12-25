@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SKERPAPI RBAC 管理</title>
+    <style>
+        body { font-family: "Microsoft JhengHei", "Segoe UI", sans-serif; margin: 0; color: #1f2933; background: #f5f7fa; }
+        header { background: #1f2933; color: #fff; padding: 12px 24px; display: flex; gap: 24px; align-items: center; }
+        header a { color: #cbd2d9; text-decoration: none; }
+        header a.active, header a:hover { color: #fff; }
+        header .who { margin-left: auto; font-size: 13px; color: #9aa5b1; }
+        main { padding: 24px; max-width: 1200px; margin: 0 auto; }
+        h1 { font-size: 22px; margin-top: 0; }
+        h2 { font-size: 17px; margin: 24px 0 8px; }
+        table { width: 100%; border-collapse: collapse; background: #fff; margin-bottom: 16px; }
+        th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e4e7eb; font-size: 14px; vertical-align: top; }
+        th { background: #f0f4f8; font-weight: 600; }
+        form.inline { display: inline; }
+        input[type=text], input[type=number], select { padding: 6px 8px; border: 1px solid #cbd2d9; border-radius: 4px; font-size: 14px; }
+        button { padding: 6px 12px; border: 1px solid #2563eb; background: #2563eb; color: #fff; border-radius: 4px; cursor: pointer; font-size: 13px; margin: 2px; }
+        button.secondary { background: #fff; color: #2563eb; }
+        button.danger { background: #dc2626; border-color: #dc2626; }
+        .card { background: #fff; padding: 16px; border-radius: 6px; border: 1px solid #e4e7eb; margin-bottom: 16px; }
+        .msg { padding: 10px 14px; border-radius: 4px; margin-bottom: 16px; }
+        .msg.ok { background: #e6f4ea; color: #1e6b34; }
+        .msg.err { background: #fde8e8; color: #9b1c1c; }
+        .key { font-family: Consolas, monospace; font-size: 15px; background: #fffbea; border: 1px solid #f0c24b; padding: 10px; word-break: break-all; border-radius: 4px; }
+        .muted { color: #697586; font-size: 13px; }
+        .note { font-size: 13px; color: #7b341e; background: #fff7ed; padding: 8px 12px; border-radius: 4px; margin-bottom: 16px; }
+        .perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 16px; margin: 8px 0; }
+        .perm-grid label { font-size: 13px; }
+    </style>
+</head>
+<body>
+<header>
+    <strong>SKERPAPI RBAC 管理</strong>
+    <a asp-page="/Index">儀表板</a>
+    <a asp-page="/Clients/Index">用戶端與金鑰</a>
+    <a asp-page="/Roles/Index">角色</a>
+    <a asp-page="/Permissions/Index">權限</a>
+    <a asp-page="/Settings/Index">系統設定</a>
+    <a asp-page="/Audit/Index">稽核紀錄</a>
+    <span class="who">@User.Identity?.Name</span>
+</header>
+<main>
+    @if (TempData["Message"] is string message)
+    {
+        <div class="msg ok">@message</div>
+    }
+    @if (TempData["Error"] is string error)
+    {
+        <div class="msg err">@error</div>
+    }
+    @RenderBody()
+</main>
+</body>
+</html>

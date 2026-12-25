@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="../../tests/SKERPAPI.Admin.Tests/SKERPAPI.Admin.Tests.csproj" />
+  <Project Path="SKERPAPI.Admin.Core/SKERPAPI.Admin.Core.csproj" />
+  <Project Path="SKERPAPI.Admin.Web/SKERPAPI.Admin.Web.csproj" />
+</Solution>
